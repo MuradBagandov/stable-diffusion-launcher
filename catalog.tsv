@@ -1,0 +1,132 @@
+[Конфигурация]
+--help|-h	f	Показать справку в консоли и завершить запуск.	Show this help message and exit.
+--exit	f	Завершить работу после подготовки окружения.	Terminate after installation
+--data-dir	d	Задать основную папку пользовательских данных.	base path where all user data is stored
+--models-dir	d	Задать общую папку моделей.	base path where models are stored; overrides --data-dir
+--config	p	Указать YAML-конфигурацию Stable Diffusion.	Path to config which constructs model.
+--ckpt	p	Добавить и загрузить конкретный чекпойнт Stable Diffusion.	Path to checkpoint of Stable Diffusion model; if specified, this checkpoint will be added to the list of checkpoints and loaded.
+--ckpt-dir	d	Указать папку с чекпойнтами Stable Diffusion.	Path to directory with Stable Diffusion checkpoints.
+--no-download-sd-model	f	Отключить загрузку стандартной модели SD 1.5 при пустом каталоге.	Don't download SD1.5 model even if no model is found.
+--do-not-download-clip	f	Отключить загрузку CLIP, если он отсутствует в чекпойнте.	do not download CLIP model even if it's not included in the checkpoint
+--vae-dir	d	Указать папку с моделями VAE.	Path to Variational Autoencoders model
+--vae-path	p	Задать фиксированный файл VAE при запуске.	Checkpoint to use as VAE; setting this argument
+--gfpgan-dir	d	Указать папку GFPGAN.	GFPGAN directory.
+--gfpgan-model	p	Указать конкретный файл модели GFPGAN.	
+--codeformer-models-path	d	Указать папку моделей CodeFormer.	Path to directory with codeformer model file(s).
+--gfpgan-models-path	d	Указать папку весов GFPGAN.	Path to directory with GFPGAN model file(s).
+--esrgan-models-path	d	Указать папку моделей ESRGAN.	Path to directory with ESRGAN model file(s).
+--bsrgan-models-path	d	Указать папку моделей BSRGAN.	Path to directory with BSRGAN model file(s).
+--realesrgan-models-path	d	Указать папку моделей Real-ESRGAN.	Path to directory with RealESRGAN model file(s).
+--scunet-models-path	d	Указать папку моделей ScuNET.	Path to directory with ScuNET model file(s).
+--swinir-models-path	d	Указать папку моделей SwinIR.	Path to directory with SwinIR and SwinIR v2 model file(s).
+--ldsr-models-path	d	Указать папку моделей LDSR.	Path to directory with LDSR model file(s).
+--dat-models-path	d	Указать папку моделей DAT.	Path to directory with DAT model file(s).
+--lora-dir	d	Указать папку с моделями LoRA.	Path to directory with Lora networks.
+--clip-models-path	d	Указать папку моделей CLIP.	Path to directory with CLIP model file(s).
+--embeddings-dir	d	Указать папку эмбеддингов Textual Inversion.	Embeddings directory for textual inversion (default: embeddings).
+--textual-inversion-templates-dir	d	Указать папку с шаблонами Textual Inversion.	Directory with textual inversion templates.
+--hypernetwork-dir	d	Указать папку гиперсетей.	hypernetwork directory.
+--localizations-dir	d	Указать папку переводов интерфейса.	Localizations directory.
+--styles-file	P	Указать файлы стилей или шаблоны пути с маской. Один путь на строку.	Path or wildcard path of styles files, allow multiple entries.
+--ui-config-file	p	Указать JSON-файл конфигурации интерфейса.	Filename to use for UI configuration.
+--ui-settings-file	p	Указать JSON-файл настроек WebUI.	Filename to use for UI settings.
+--no-progressbar-hiding	f	Оставить индикатор прогресса Gradio видимым.	Do not hide progress bar in gradio UI (we hide it because it slows down ML if you have hardware acceleration in browser).
+--allow-code	f	Разрешить выполнение пользовательских скриптов из WebUI.	Allow custom script execution from web UI.
+--share	f	Создать публичную ссылку Gradio на WebUI.	Use share=True for gradio and make the UI accessible through their site.
+--listen	f	Принимать подключения к WebUI из сети.	Launch gradio with 0.0.0.0 as server name, allowing to respond to network requests.
+--port	n:7860	Задать порт WebUI от 1 до 65535.	Launch gradio with given server port, you need root/admin rights for ports < 1024; defaults to 7860 if available.
+--hide-ui-dir-config	f	Скрыть настройки папок в интерфейсе.	Hide directory configuration from web UI.
+--freeze-settings	f	Запретить редактирование настроек через WebUI.	disable editing of all settings globally
+--freeze-settings-in-sections	t	Запретить редактирование указанных разделов. Имена через запятую.	disable editing settings in specific sections of the settings page by specifying a comma-delimited list such like "saving-images,upscaling". The list of setting names can be found in the modules/shared_options.py file
+--freeze-specific-settings	t	Запретить редактирование перечисленных настроек. Имена через запятую.	disable editing of individual settings by specifying a comma-delimited list like "samples_save,samples_format". The list of setting names can be found in the config.json file
+--enable-insecure-extension-access	f	Разрешить управление расширениями при сетевом доступе к WebUI.	Enable extensions tab regardless of other options.
+--gradio-debug	f	Включить отладочный вывод Gradio.	Launch gradio with --debug option.
+--gradio-auth	t	Задать учётные записи WebUI в формате пользователь:пароль через запятую.	Set gradio authentication like username:password; or comma-delimit multiple like u1:p1,u2:p2,u3:p3.
+--gradio-auth-path	p	Указать файл с учётными записями WebUI.	Set gradio authentication file path ex. /path/to/auth/file same auth format as --gradio-auth.
+--disable-console-progressbars	f	Отключить индикаторы прогресса в консоли.	Do not output progress bars to console.
+--enable-console-prompts	f	Включить вывод промптов в консоль в поддерживающих эту опцию версиях.	Print prompts to console when generating with txt2img and img2img.
+--api	f	Включить API вместе с WebUI.	Launch web UI with API.
+--api-auth	t	Задать учётные записи API в формате пользователь:пароль через запятую.	Set authentication for API like username:password; or comma-delimit multiple like u1:p1,u2:p2,u3:p3.
+--api-log	f	Записывать запросы к API в журнал.	Enable logging of all API requests.
+--nowebui	f	Запускать только API, без графического интерфейса WebUI.	Only launch the API, without the UI.
+--ui-debug-mode	f	Загрузить интерфейс без модели для отладки.	Don't load model to quickly launch UI.
+--device-id	t:0	Выбрать устройство CUDA по номеру.	Select the default CUDA device to use (export CUDA_VISIBLE_DEVICES=0,1 etc might be needed before).
+--administrator	f	Передать признак административного режима WebUI.	Administrator privileges.
+--cors-allow-origins	t	Указать допустимые источники CORS через запятую.	Allowed CORS origin(s) in the form of a comma-separated list (no spaces).
+--cors-allow-origins-regex	t	Задать регулярное выражение для допустимых источников CORS.	Allowed CORS origin(s) in the form of a single regular expression.
+--tls-keyfile	p	Указать файл закрытого ключа TLS.	Partially enables TLS, requires --tls-certfile to fully function.
+--tls-certfile	p	Указать файл сертификата TLS.	Partially enables TLS, requires --tls-keyfile to fully function.
+--disable-tls-verify	f	Отключить проверку сертификатов TLS, например для самоподписанного сертификата.	When passed, enables the use of self-signed certificates.
+--subpath	t	Задать подпуть WebUI для обратного прокси.	
+--server-name	t	Задать имя хоста сервера.	Sets hostname of server.
+--no-gradio-queue	f	Отключить очередь Gradio.	Disables gradio queue; causes the webpage to use http requests instead of websockets; was the default in earlier versions.
+--gradio-allowed-path	D	Указать пути, из которых Gradio может отдавать файлы. Один путь на строку.	Add path to Gradio's allowed_paths; make it possible to serve files from it.
+--no-hashing	f	Пропустить расчёт SHA-256 чекпойнтов.	Disable SHA-256 hashing of checkpoints to help loading performance.
+--skip-version-check	f	Пропустить проверку версий PyTorch и xFormers.	Do not check versions of torch and xformers.
+--skip-python-version-check	f	Пропустить проверку версии Python.	Do not check versions of Python.
+--skip-torch-cuda-test	f	Пропустить проверку доступности CUDA через PyTorch.	Do not check if CUDA is able to work properly.
+--skip-install	f	Пропустить установку пакетов.	Skip installation of packages.
+--skip-prepare-environment	f	Пропустить этап подготовки окружения WebUI.	launch.py argument: skip all environment preparation
+--loglevel	c:INFO|DEBUG|WARNING|ERROR|CRITICAL	Выбрать уровень детализации журнала.	log level; one of: CRITICAL, ERROR, WARNING, INFO, DEBUG
+--log-startup	f	Вывести подробный журнал запуска.	launch.py argument: print a detailed log of what's happening at startup
+--api-server-stop	f	Включить методы управления остановкой и перезапуском сервера через API.	enable server stop/restart/kill via api
+--timeout-keep-alive	n:30	Время ожидания keep-alive в Uvicorn, в секундах.	set timeout_keep_alive for uvicorn
+[Производительность]
+--xformers	f	Использовать xFormers для вычисления cross-attention.	Enable xformers for cross attention layers.
+--force-enable-xformers	f	Принудительно включить xFormers.	Enable xformers for cross attention layers regardless of whether the checking code thinks you can run it; do not make bug reports if this fails to work.
+--xformers-flash-attention	f	Задействовать Flash Attention в xFormers для поддерживаемых моделей.	Enable xformers with Flash Attention to improve reproducibility (supported for SD2.x or variant only).
+--opt-sdp-attention	f	Предпочитать SDP-оптимизацию внимания PyTorch 2.	Enable scaled dot product cross-attention layer optimization; requires PyTorch 2.*
+--opt-sdp-no-mem-attention	f	Предпочитать SDP без экономящего память режима для воспроизводимости.	Enable scaled dot product cross-attention layer optimization without memory efficient attention, makes image generation deterministic; requires PyTorch 2.*
+--opt-split-attention	f	Предпочитать алгоритм разделения cross-attention Doggettx.	Force-enables Doggettx's cross-attention layer optimization. By default, it's on for CUDA-enabled systems.
+--opt-split-attention-invokeai	f	Предпочитать алгоритм разделения cross-attention InvokeAI.	Force-enables InvokeAI's cross-attention layer optimization. By default, it's on when CUDA is unavailable.
+--opt-split-attention-v1	f	Предпочитать ранний вариант разделения cross-attention.	Enable older version of split attention optimization that does not consume all VRAM available.
+--opt-sub-quad-attention	f	Предпочитать субквадратичный алгоритм внимания для экономии памяти.	Enable memory efficient sub-quadratic cross-attention layer optimization.
+--sub-quad-q-chunk-size	n:1024	Размер блока запросов для субквадратичного внимания.	Query chunk size for the sub-quadratic cross-attention layer optimization to use.
+--sub-quad-kv-chunk-size	n	Размер блока ключей и значений для субквадратичного внимания.	KV chunk size for the sub-quadratic cross-attention layer optimization to use.
+--sub-quad-chunk-threshold	n	Порог VRAM для разбиения субквадратичного внимания, в процентах.	The percentage of VRAM threshold for the sub-quadratic cross-attention layer optimization to use chunking.
+--opt-channelslast	f	Использовать порядок измерений channels last для тензоров.	Enable alternative layout for 4d tensors, may result in faster inference only on Nvidia cards with Tensor cores (16xx and higher).
+--disable-opt-split-attention	f	Отказаться от оптимизации cross-attention при автовыборе.	Force-disables cross-attention layer optimization.
+--disable-nan-check	f	Пропустить проверку на NaN при генерации.	Do not check if produced images/latent spaces have nans; useful for running without a checkpoint in CI.
+--use-cpu	m:all	Выполнять указанные модули на CPU. Примеры через пробел: sd interrogate. Для всех модулей: all.	Use CPU as torch device for specified modules.
+--use-ipex	f	Использовать Intel Extension for PyTorch и устройство Intel XPU.	Use Intel XPU as torch device
+--no-half	f	Оставить модель в 32-битной точности.	Do not switch the model to 16-bit floats.
+--precision	c:autocast|full|half	Выбрать режим точности вычислений модели.	Evaluate at this precision.
+--no-half-vae	f	Оставить VAE в 32-битной точности.	Do not switch the VAE model to 16-bit floats.
+--upcast-sampling	f	Использовать повышенную точность сэмплирования.	Upcast sampling. No effect with --no-half. Usually produces similar results to --no-half with better performance while using less memory.
+--medvram	f	Сократить расход VRAM ценой скорости генерации.	Enable Stable Diffusion model optimizations for sacrificing a some performance for low VRAM usage.
+--medvram-sdxl	f	Применить режим medvram к моделям SDXL.	enable --medvram optimization just for SDXL models
+--lowvram	f	Включить режим минимального расхода VRAM.	Enable Stable Diffusion model optimizations for sacrificing a lot of speed for very low VRAM usage.
+--lowram	f	Загружать веса чекпойнта в VRAM вместо оперативной памяти.	Load Stable Diffusion checkpoint weights to VRAM instead of RAM.
+--disable-model-loading-ram-optimization	f	Отключить механизм экономии RAM при загрузке модели.	disable an optimization that reduces RAM use when loading a model
+[Возможности]
+--autolaunch	f	Открывать WebUI в браузере после запуска.	Open the web UI URL in the system's default browser upon launch.
+--theme	c:dark|light	Задать тёмную или светлую тему WebUI.	Open the web UI with the specified theme (light or dark). If not specified, uses the default browser theme.
+--use-textbox-seed	f	Использовать текстовое поле для длинных значений seed.	Use textbox for seeds in UI (no up/down, but possible to input long seeds).
+--disable-safe-unpickle	f	Отключить проверку сериализованных моделей PyTorch.	Disable checking PyTorch models for malicious code.
+--ngrok	t	Задать токен ngrok для туннеля к WebUI.	ngrok authtoken, alternative to gradio --share.
+--ngrok-region	t:us	Указать регион в версиях ngrok-интеграции, которые его поддерживают.	The region in which ngrok should start.
+--ngrok-options	j	Задать параметры ngrok в виде JSON-объекта.	The options to pass to ngrok in JSON format, e.g.: {"authtoken_from_env":true, "basic_auth":"user:password", "oauth_provider":"google", "oauth_allow_emails":"user@asdf.com"}
+--update-check	f	Проверять доступность обновления WebUI при запуске.	On startup, notifies whether or not your web UI version (commit) is up-to-date with the current master branch.
+--update-all-extensions	f	Обновлять расширения при запуске.	On startup, it pulls the latest updates for all extensions you have installed.
+--reinstall-xformers	f	Переустанавливать xFormers при запуске.	Force-reinstall xformers. Useful for upgrading - but remove it after upgrading or you'll reinstall xformers perpetually.
+--reinstall-torch	f	Переустанавливать PyTorch при запуске.	Force-reinstall torch. Useful for upgrading - but remove it after upgrading or you'll reinstall torch perpetually.
+--tests	t	Передать параметр тестирования версиям WebUI, которые его поддерживают.	Run test to validate web UI functionality, see wiki topic for more details.
+--no-tests	f	Отключить запуск тестов в поддерживающих эту опцию версиях.	Do not run tests even if --tests option is specified.
+--test-server	f	Настроить сервер в режиме тестирования.	launch.py argument: configure server for testing
+--dump-sysinfo	f	Сохранить сведения об окружении и завершить работу.	launch.py argument: dump limited sysinfo file (without information about extensions, options) to disk and quit
+--disable-all-extensions	f	Отключить все расширения.	disable all extensions from running
+--disable-extra-extensions	f	Оставить только встроенные расширения.	disable all non-built-in extensions from running
+--skip-load-model-at-start	f	Отложить загрузку модели при запуске только API.	if load a model at web start, only take effect when --nowebui
+--unix-filenames-sanitization	f	Применять правила Unix к допустимым символам в именах файлов.	allow any symbols except '/' in filenames. May conflict with your browser and file system
+--filenames-max-length	n:128	Ограничить длину имени сохранённого файла.	maximal length of filenames of saved images, longer filenames will be truncated. if overridden it can potentially cause issues with the file system
+--no-prompt-history	f	Отключить сохранение промпта последней генерации.	disable read prompt from last generation feature; disables --data-path/params.txt
+[Устаревшие]
+--show-negative-prompt	f	Устаревший флаг показа негативного промпта.	No longer has an effect.
+--deepdanbooru	f	Устаревший флаг подключения DeepDanbooru.	No longer has an effect.
+--unload-gfpgan	f	Устаревший флаг выгрузки GFPGAN.	No longer has an effect.
+--gradio-img2img-tool	t	Устаревшая настройка инструмента img2img.	No longer has an effect.
+--gradio-inpaint-tool	t	Устаревшая настройка инструмента inpaint.	No longer has an effect.
+--gradio-queue	f	Устаревший флаг включения очереди Gradio.	No longer has an effect.
+--add-stop-route	f	Устаревший флаг добавления маршрута остановки.	No longer has an effect.
+--always-batch-cond-uncond	f	Устаревший флаг настройки обработки промптов.	No longer has an effect, move into UI under Setting > Optimizations
+--max-batch-count	n:16	Устаревшее ограничение количества пакетов.	No longer has an effect. moved to ui-config.json txt2img/Batch count/maximum img2img/Batch count/maximum User-Interface-Customizations
