@@ -200,21 +200,20 @@ internal sealed class BatchFile
         return updated;
     }
 
-    internal static Process Launch(string path, string logPath, LaunchJob job)
+    internal static Process Launch(string path, LaunchJob job, IntPtr input, IntPtr output)
     {
         string file = System.IO.Path.GetFileName(path);
         var start = new ProcessStartInfo
         {
             FileName = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-            Arguments = @"/d /v:off /c .\" + file + @" <nul >""%SD_LAUNCHER_LOG%"" 2>&1",
+            Arguments = @"/d /v:off /c .\" + file + " <nul",
             WorkingDirectory = System.IO.Path.GetDirectoryName(path),
             UseShellExecute = false
         };
-        start.EnvironmentVariables["SD_LAUNCHER_LOG"] = logPath;
         start.EnvironmentVariables["PYTHONUNBUFFERED"] = "1";
         if (!start.EnvironmentVariables.ContainsKey("PYTHONIOENCODING"))
             start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
-        return job.Start(start);
+        return job.Start(start, input, output);
     }
 }
 

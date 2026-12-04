@@ -12,8 +12,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: AssemblyVersion("1.31.0.0")]
-[assembly: AssemblyFileVersion("1.31.0.0")]
+[assembly: AssemblyVersion("1.35.0.0")]
+[assembly: AssemblyFileVersion("1.35.0.0")]
 [assembly: AssemblyTitle("Stable Diffusion Launcher")]
 [assembly: AssemblyDescription("AUTOMATIC1111 WebUI launcher")]
 
@@ -400,9 +400,11 @@ internal sealed class MainForm : Form
     private Task<List<SessionReading>> resourceTask;
     private DateTime nextResourceSample;
     private ResourceOverview resources;
-    private Label currentSessionLabel;
-    private Label currentSessionStatus;
-    private LinkLabel copySessionAddress;
+    private HomeSessionList homeSessions;
+    private TableLayoutPanel homeActions;
+    private ToolTip homeActionHints;
+    private Button homeStop, homeRestart, homeStopAfterGeneration;
+    private LaunchSession homeSession;
     private LaunchSession copiedSession;
     private DateTime addressCopiedUntil;
     private GenerationOverview generation;
@@ -455,6 +457,7 @@ internal sealed class MainForm : Form
     private Control journalGroup;
     private Panel journalConsole;
     private readonly Dictionary<TabPage, LaunchJournal> journalPanes = new Dictionary<TabPage, LaunchJournal>();
+    private readonly HashSet<LaunchSession> pendingSessionCleanup = new HashSet<LaunchSession>();
     private Label emptyJournal;
     private RadioButton homeTab, sessionsTab, parametersTab, journalTab, customizationTab;
 
@@ -1096,65 +1099,144 @@ internal sealed class MainForm : Form
 
     private Control BuildLaunchPage()
     {
-        var panel = new LaunchPane();
-        var layout = Theme.Table(1, 3);
-        layout.Padding = new Padding(28, 0, 28, 0);
+        var panel = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Theme.Background };
+        var layout = Theme.Table(1, 1);
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 180));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
-        var center = Theme.Table(1, 4);
-        center.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
-        center.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-        center.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        center.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var center = new Panel { Anchor = AnchorStyles.None, Margin = Padding.Empty, Size = new Size(560, 72) };
+
+        var controls = Theme.Table(2, 1);
+        controls.Dock = DockStyle.Top;
+        controls.Height = 72;
+        controls.AccessibleName = "Управление выбранным сеансом";
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        controls.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var launch = Theme.Button("Запустить Stable Diffusion", LaunchOrOpen, true);
         launchButton = launch;
-        launch.Anchor = AnchorStyles.None;
         launch.AutoSize = false;
-        launch.Size = new Size(332, 66);
+        launch.Dock = DockStyle.Fill;
         launch.Margin = Padding.Empty;
         launch.Font = new Font("Segoe UI", 15, FontStyle.Bold);
         launch.FlatAppearance.BorderSize = 0;
-        launch.SizeChanged += (sender, args) => RoundLaunchButton(launch);
-        RoundLaunchButton(launch);
-        center.Controls.Add(launch, 0, 0);
+        launch.SizeChanged += (sender, args) => RoundHomeButton(launch);
+        RoundHomeButton(launch);
+        controls.Controls.Add(launch, 0, 0);
 
-        currentSessionLabel = Theme.Label("", Theme.Text, 11, FontStyle.Bold);
-        currentSessionLabel.AutoEllipsis = true;
-        currentSessionLabel.Dock = DockStyle.Fill;
-        currentSessionLabel.AutoSize = false;
-        currentSessionLabel.TextAlign = ContentAlignment.MiddleCenter;
-        center.Controls.Add(currentSessionLabel, 0, 1);
-
-        copySessionAddress = new LinkLabel
+        var actions = Theme.Table(1, 3);
+        homeActions = actions;
+        actions.Dock = DockStyle.None;
+        actions.Anchor = AnchorStyles.Right;
+        actions.Size = new Size(34, 72);
+        actions.Margin = new Padding(10, 0, 0, 0);
+        actions.Visible = false;
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        actions.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+        actions.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        homeActionHints = new ToolTip();
+        actions.Disposed += (sender, args) => homeActionHints.Dispose();
+        homeStop = Theme.IconButton("Остановить", () => StopHomeSession(false), homeActionHints,
+            (graphics, pen) => graphics.DrawRectangle(pen, -5, -5, 10, 10));
+        homeRestart = Theme.IconButton("Перезапустить", () => StopHomeSession(true), homeActionHints, DrawHomeRestart);
+        homeStopAfterGeneration = Theme.IconButton("Остановить после генерации", ToggleHomeStopAfterGeneration, homeActionHints, DrawHomeSchedule);
+        int row = 0;
+        foreach (Button button in new[] { homeStop, homeRestart, homeStopAfterGeneration })
         {
-            AutoSize = true, Anchor = AnchorStyles.None, Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleCenter,
-            LinkColor = Theme.Accent, VisitedLinkColor = Theme.Accent, ActiveLinkColor = Theme.Text,
-            AccessibleDescription = "Нажмите, чтобы скопировать адрес текущего сеанса"
-        };
-        var addressHint = new ToolTip();
-        addressHint.SetToolTip(copySessionAddress, "Скопировать адрес текущего сеанса");
-        copySessionAddress.Disposed += (sender, args) => addressHint.Dispose();
-        copySessionAddress.LinkClicked += (sender, args) => TryAction(CopyCurrentSessionAddress);
-        center.Controls.Add(copySessionAddress, 0, 2);
+            button.Dock = DockStyle.Fill;
+            button.Margin = row < 2 ? new Padding(0, 0, 0, 3) : Padding.Empty;
+            button.CausesValidation = false;
+            button.SizeChanged += (sender, args) => RoundHomeButton(button);
+            RoundHomeButton(button);
+            actions.Controls.Add(button, 0, row++);
+        }
+        controls.Controls.Add(actions, 1, 0);
 
-        currentSessionStatus = Theme.Label("", Theme.Muted);
-        currentSessionStatus.Dock = DockStyle.Fill;
-        currentSessionStatus.AutoSize = false;
-        currentSessionStatus.AutoEllipsis = true;
-        currentSessionStatus.TextAlign = ContentAlignment.MiddleCenter;
-        center.Controls.Add(currentSessionStatus, 0, 3);
-        layout.Controls.Add(center, 0, 1);
+        homeSessions = new HomeSessionList();
+        homeSessions.Visible = false;
+        homeSessions.SessionSelected += session =>
+        {
+            TabPage tab = FindSessionTab(session);
+            if (tab != null && sessionTabs.SelectedTab != tab) sessionTabs.SelectedTab = tab;
+        };
+        homeSessions.AddressClicked += session => TryAction(() => CopyHomeSessionAddress(session));
+        center.Controls.Add(homeSessions);
+        center.Controls.Add(controls);
+        homeSessions.SizeChanged += (sender, args) => center.Height = controls.Height + homeSessions.Height;
+        controls.SizeChanged += (sender, args) => center.Height = controls.Height + homeSessions.Height;
+
+        layout.Controls.Add(center, 0, 0);
         panel.Controls.Add(layout);
         return panel;
     }
 
-    private void CopyCurrentSessionAddress()
+    private void RoundHomeButton(Button button)
     {
-        LaunchSession session = SelectedSession;
-        Uri address = session?.Address;
+        int width = button.Width, height = button.Height;
+        int corner = Math.Min(LogicalToDeviceUnits(6), Math.Min(width, height));
+        if (corner < 2) return;
+        using (var outline = new GraphicsPath())
+        {
+            outline.AddArc(0, 0, corner, corner, 180, 90);
+            outline.AddArc(width - corner, 0, corner, corner, 270, 90);
+            outline.AddArc(width - corner, height - corner, corner, corner, 0, 90);
+            outline.AddArc(0, height - corner, corner, corner, 90, 90);
+            outline.CloseFigure();
+            button.Region = new Region(outline);
+        }
+    }
+
+    private static void DrawHomeRestart(Graphics graphics, Pen pen)
+    {
+        graphics.DrawArc(pen, -6, -6, 12, 12, 33, 284);
+        graphics.DrawLines(pen, new[] { new Point(4, -8), new Point(4, -4), new Point(0, -4) });
+    }
+
+    private void DrawHomeSchedule(Graphics graphics, Pen pen)
+    {
+        if ((homeSession?.Deferred ?? DeferredAction.None) != DeferredAction.None)
+        {
+            graphics.DrawLine(pen, -5, -5, 5, 5);
+            graphics.DrawLine(pen, -5, 5, 5, -5);
+            return;
+        }
+        graphics.DrawEllipse(pen, -7, -7, 14, 14);
+        graphics.DrawLines(pen, new[] { new Point(0, -4), Point.Empty, new Point(4, 2) });
+    }
+
+    private void NameHomeAction(Button button, string name)
+    {
+        if (button.AccessibleName == name) return;
+        button.AccessibleName = name;
+        homeActionHints.SetToolTip(button, name);
+        button.Invalidate();
+    }
+
+    private void StopHomeSession(bool restart)
+    {
+        if (homeSession?.CanStop == true) StopLaunch(homeSession, restart);
+    }
+
+    private bool CanChangeHomeStopSchedule(LaunchSession session)
+    {
+        return !exitFromTray && session?.CanStop == true && session.CanGenerate &&
+            (session.Deferred != DeferredAction.None || session.Generation?.Busy == true);
+    }
+
+    private void ToggleHomeStopAfterGeneration()
+    {
+        LaunchSession session = homeSession;
+        if (!CanChangeHomeStopSchedule(session)) return;
+        TryAction(() =>
+        {
+            session.Defer(session.Deferred == DeferredAction.None ? DeferredAction.Stop : DeferredAction.None);
+            UpdateHomeButton();
+        });
+    }
+
+    private void CopyHomeSessionAddress(LaunchSession session)
+    {
+        Uri address = session.Address;
         if (address == null) return;
         Clipboard.SetText(address.AbsoluteUri);
         copiedSession = session;
@@ -1199,7 +1281,7 @@ internal sealed class MainForm : Form
         {
             var session = (LaunchSession)page.Tag;
             if (session.Phase != LaunchPhase.Ready || !session.UsesGenerationApi) continue;
-            bool showingProgress = visible && (journalTab.Checked && session == selected || sessionsTab.Checked);
+            bool showingProgress = visible && (sessionsTab.Checked || homeTab.Checked || journalTab.Checked && session == selected);
             if (!alert && !showingProgress && session.Deferred == DeferredAction.None) continue;
             if (session.PollGeneration() && alert && !visible &&
                 !notifications.Any(item => item.Key == session && item.Value == Notice.Generated))
@@ -1326,23 +1408,6 @@ internal sealed class MainForm : Form
         else resourceTask = Task.Run(() => resourceSampler.Sample(targets));
     }
 
-    private static void RoundLaunchButton(Button button)
-    {
-        if (button.Width < 2 || button.Height < 2) return;
-        int corner = button.Height / 3;
-        using (var path = new GraphicsPath())
-        {
-            path.AddArc(0, 0, corner, corner, 180, 90);
-            path.AddArc(button.Width - corner, 0, corner, corner, 270, 90);
-            path.AddArc(button.Width - corner, button.Height - corner, corner, corner, 0, 90);
-            path.AddArc(0, button.Height - corner, corner, corner, 90, 90);
-            path.CloseFigure();
-            Region previous = button.Region;
-            button.Region = new Region(path);
-            if (previous != null) previous.Dispose();
-        }
-    }
-
     private Control BuildJournalPage()
     {
         var root = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background,
@@ -1395,7 +1460,7 @@ internal sealed class MainForm : Form
 
     private LaunchSession SelectedSession
     {
-        get { return sessionTabs.SelectedTab?.Tag as LaunchSession; }
+        get { return sessionTabs?.SelectedTab?.Tag as LaunchSession; }
     }
 
     private TabPage FindSessionTab(LaunchSession session)
@@ -1440,6 +1505,7 @@ internal sealed class MainForm : Form
         var session = (LaunchSession)page.Tag;
         if (session.IsActive) return;
         session.CloseTab();
+        if (!session.CleanupFinished()) pendingSessionCleanup.Add(session);
         session.Dispose();
         pollingFailures.Remove(session);
         LaunchJournal journal = journalPanes[page];
@@ -2061,7 +2127,7 @@ internal sealed class MainForm : Form
 
     private void LaunchOrOpen()
     {
-        LaunchSession session = SelectedSession;
+        LaunchSession session = homeTab.Checked ? homeSession : SelectedSession;
         if (session?.Phase == LaunchPhase.Ready) OpenBrowser(session);
         else if (session?.IsActive == true || session?.Phase == LaunchPhase.Failed) journalTab.Checked = true;
         else SaveBatch(true);
@@ -2125,6 +2191,7 @@ internal sealed class MainForm : Form
 
     private void UpdateLaunch()
     {
+        pendingSessionCleanup.RemoveWhere(session => session.CleanupFinished());
         LaunchSession restarting = null;
         LaunchSession recovering = null;
         foreach (TabPage page in sessionTabs.TabPages.Cast<TabPage>().ToArray())
@@ -2202,26 +2269,24 @@ internal sealed class MainForm : Form
 
     private void UpdateHomeButton()
     {
-        bool full = sessionTabs.TabPages.Cast<TabPage>().Count(page => ((LaunchSession)page.Tag).IsActive) >= SessionLimit;
+        var active = sessionTabs.TabPages.Cast<TabPage>().Select(page => (LaunchSession)page.Tag)
+            .Where(item => item.IsActive).OrderBy(item => item.Number).ToArray();
+        bool full = active.Length >= SessionLimit;
         newSessionButton.Enabled = !full && !exitFromTray;
         newSessionButton.AccessibleDescription = full ? SessionLimitMessage : "";
-        LaunchSession session = SelectedSession;
-        string title = session?.Name;
-        if (string.IsNullOrEmpty(title) && session?.AnnouncedAddress == null) title = session?.Caption;
-        currentSessionLabel.Text = session == null ? "Сеанс не выбран" :
-            string.IsNullOrEmpty(title) ? "Текущий сеанс" : "Текущий сеанс · " + title;
-        Uri address = session?.Address;
-        copySessionAddress.Text = address?.AbsoluteUri ?? "";
-        copySessionAddress.Visible = address != null;
-        bool copied = address != null && session == copiedSession && DateTime.UtcNow < addressCopiedUntil;
-        currentSessionStatus.Text = copied ? "Адрес скопирован" : session?.Status ?? "";
-        currentSessionStatus.ForeColor = copied ? Theme.Accent : Theme.Muted;
-        if (session?.RecoveryDue.HasValue == true)
-        {
-            launchButton.Text = "Восстанавливается…";
-            launchButton.AccessibleDescription = "Открыть журнал сеанса";
-            return;
-        }
+        LaunchSession selected = SelectedSession;
+        LaunchSession session = homeSession = selected?.IsActive == true ? selected : active.FirstOrDefault();
+        homeActions.Visible = homeSessions.Visible = session != null;
+        homeSessions.UpdateSessions(active, session, DateTime.UtcNow < addressCopiedUntil ? copiedSession : null);
+        homeStop.Enabled = homeRestart.Enabled = !exitFromTray && session?.CanStop == true;
+        homeStopAfterGeneration.Enabled = CanChangeHomeStopSchedule(session);
+        DeferredAction deferred = session?.Deferred ?? DeferredAction.None;
+        NameHomeAction(homeStopAfterGeneration, deferred == DeferredAction.Stop ? "Отменить остановку" :
+            deferred == DeferredAction.Restart ? "Отменить перезапуск" : "Остановить после генерации");
+        homeStopAfterGeneration.AccessibleDescription = deferred != DeferredAction.None ? "Отменить действие, запланированное для текущего сеанса." :
+            session?.UsesGenerationApi == true
+            ? "Доступно во время генерации. После её окончания остановится выбранный сеанс."
+            : "Для отложенной остановки запустите сеанс с --api.";
         switch (session?.Phase ?? LaunchPhase.Idle)
         {
             case LaunchPhase.Starting:
@@ -2235,10 +2300,6 @@ internal sealed class MainForm : Form
             case LaunchPhase.Ready:
                 launchButton.Text = "Открыть Stable Diffusion";
                 launchButton.AccessibleDescription = "Открыть локальный адрес выбранного сеанса";
-                break;
-            case LaunchPhase.Failed:
-                launchButton.Text = "Ошибка запуска";
-                launchButton.AccessibleDescription = "Посмотреть ошибку в журнале";
                 break;
             default:
                 launchButton.Text = "Запустить Stable Diffusion";
@@ -2460,7 +2521,9 @@ internal sealed class MainForm : Form
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 string destination = dialog.FileName;
                 string summary = SessionTools.Describe(session, false);
-                await Task.Run(() => SessionTools.WriteReport(destination, session, summary));
+                TabPage tab = FindSessionTab(session);
+                string journal = tab != null ? journalPanes[tab].ReportLog() : null;
+                await Task.Run(() => SessionTools.WriteReport(destination, session, summary, journal));
                 if (!IsDisposed) LaunchDialogs.ShowNotice(this, "Отчёт сохранён", destination);
             }
         }
@@ -2539,7 +2602,7 @@ internal sealed class MainForm : Form
             if (launch)
             {
                 if (exitFromTray || IsDisposed) return;
-                started = LaunchSession.New(batchPath, ++nextSessionNumber, overrideArguments, profileName, restarting?.Name, limit, attempt);
+                started = LaunchSession.New(batchPath, NumberForLaunch(restarting), overrideArguments, profileName, restarting?.Name, limit, attempt);
                 StartSession(started, latest, restarting);
                 AddSessionTab(started, true);
                 if (restarting != null)
@@ -2561,7 +2624,7 @@ internal sealed class MainForm : Form
         try { save(); }
         catch (Exception exception)
         {
-            if (started == null) started = LaunchSession.New(batchPath, ++nextSessionNumber, overrideArguments, profileName, restarting?.Name, limit, attempt);
+            if (started == null) started = LaunchSession.New(batchPath, NumberForLaunch(restarting), overrideArguments, profileName, restarting?.Name, limit, attempt);
             if (!started.IsActive) started.ReportStartFailure(exception.Message);
             else ShowStatus(exception.Message, true);
             if (!sessionTabs.TabPages.Cast<TabPage>().Any(page => page.Tag == started)) AddSessionTab(started, true);
@@ -2569,6 +2632,13 @@ internal sealed class MainForm : Form
             journalTab.Checked = true;
             ShowLauncherError(exception.Message);
         }
+    }
+
+    private int NumberForLaunch(LaunchSession restarting)
+    {
+        if (restarting != null && !sessionTabs.TabPages.Cast<TabPage>().Select(page => (LaunchSession)page.Tag)
+            .Any(session => session != restarting && session.Number == restarting.Number)) return restarting.Number;
+        return ++nextSessionNumber;
     }
 
     private void StartSession(LaunchSession session, BatchFile batch, LaunchSession restarting)

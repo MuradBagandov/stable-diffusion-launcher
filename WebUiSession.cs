@@ -16,14 +16,16 @@ internal sealed class GenerationReading
     internal readonly double Fraction;
     internal readonly bool? Busy;
     internal readonly string RunId;
+    internal readonly string Details;
 
-    internal GenerationReading(string text, double fraction = 0, string summary = null, bool? busy = null, string runId = null)
+    internal GenerationReading(string text, double fraction = 0, string summary = null, bool? busy = null, string runId = null, string details = null)
     {
         Text = text;
         Fraction = fraction;
         Summary = summary ?? text;
         Busy = busy;
         RunId = string.IsNullOrEmpty(runId) ? null : runId;
+        Details = details;
     }
 }
 
@@ -230,14 +232,25 @@ internal sealed class WebUiSession
                     new GenerationReading("Состояние генерации недоступно");
             double fraction = Math.Max(0, Math.Min(1, progress.progress.Value));
             string percent = Math.Round(fraction * 100).ToString(CultureInfo.CurrentCulture) + "%";
+            var details = new List<string>(3);
+            ProgressState state = progress.state;
+            if (state?.sampling_step >= 0 && state.sampling_steps > 0 && state.sampling_step <= state.sampling_steps)
+                details.Add("Шаг " + state.sampling_step + " из " + state.sampling_steps);
+            if (jobs > 1 && state.job_no >= 0 && state.job_no < jobs)
+                details.Add("Этап " + (state.job_no.Value + 1) + " из " + jobs);
             double seconds = progress.eta_relative.GetValueOrDefault();
-            if (!(seconds > 0) || seconds >= TimeSpan.FromDays(7).TotalSeconds)
-                return new GenerationReading(percent, fraction, busy: true, runId: runId);
-            var remaining = TimeSpan.FromSeconds(Math.Ceiling(seconds));
-            string eta = remaining.TotalHours >= 1
-                ? (int)remaining.TotalHours + ":" + remaining.ToString(@"mm\:ss", CultureInfo.InvariantCulture)
-                : remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
-            return new GenerationReading(percent + "  ·  осталось ≈ " + eta, fraction, percent + "  ·  " + eta, true, runId);
+            string text = percent, summary = percent;
+            if (seconds > 0 && seconds < TimeSpan.FromDays(7).TotalSeconds)
+            {
+                var remaining = TimeSpan.FromSeconds(Math.Ceiling(seconds));
+                string eta = remaining.TotalHours >= 1
+                    ? (int)remaining.TotalHours + ":" + remaining.ToString(@"mm\:ss", CultureInfo.InvariantCulture)
+                    : remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+                text += "  ·  осталось ≈ " + eta;
+                summary += "  ·  " + eta;
+                details.Add("Осталось ≈ " + eta);
+            }
+            return new GenerationReading(text, fraction, summary, true, runId, string.Join("   ·   ", details));
         }
         catch (WebException exception)
         {
@@ -295,6 +308,9 @@ internal sealed class WebUiSession
     private sealed class ProgressState
     {
         public int? job_count { get; set; }
+        public int? job_no { get; set; }
+        public int? sampling_step { get; set; }
+        public int? sampling_steps { get; set; }
         public string job { get; set; }
         public string job_timestamp { get; set; }
     }

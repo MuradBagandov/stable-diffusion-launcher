@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -39,8 +38,7 @@ internal sealed class AdvisorSession
 
     internal async Task LoadDetails()
     {
-        string logPath = Session.LogPath;
-        var logTask = Task.Run(() => ReadHeader(logPath));
+        var logTask = Task.Run(Session.ReadLogHeader);
         var optionsTask = Session.ReadAdvisorOptions();
         string header = await logTask;
         Version = SessionTools.ExtractWebUiVersion(header) ?? Version;
@@ -67,12 +65,6 @@ internal sealed class AdvisorSession
     {
         Match match = pattern.Matches(content).Cast<Match>().LastOrDefault();
         return match?.Groups[1].Value.Trim();
-    }
-
-    private static string ReadHeader(string path)
-    {
-        try { return SessionTools.ReadLogHeader(path); }
-        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { return ""; }
     }
 
     public override string ToString() { return Caption + (MatchesDraft ? "" : " · другая установка"); }

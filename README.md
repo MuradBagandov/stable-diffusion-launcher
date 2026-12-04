@@ -1,6 +1,8 @@
-# Stable Diffusion Launcher 1.31
+# Stable Diffusion Launcher 1.35
 
 Приложение Windows на C# и WinForms для запуска и настройки AUTOMATIC1111 Stable Diffusion WebUI. `StableDiffusionLauncher.csproj` содержит параметры сборки. Файлы `catalog.tsv`, `launcher.ico` и `app.manifest` используются при сборке.
+
+Готовый ZIP для Windows доступен на странице [последнего релиза](https://github.com/MuradBagandov/stable-diffusion-launcher/releases/latest).
 
 ## Сборка на Windows
 

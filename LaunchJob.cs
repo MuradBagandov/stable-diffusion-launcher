@@ -14,6 +14,7 @@ internal sealed class LaunchJob : IDisposable
     private const uint CreateSuspended = 0x00000004;
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private const uint CreateNoWindow = 0x08000000;
+    private const int UseStandardHandles = 0x0100;
     private const uint JobQuery = 0x0004;
     private const uint QueryProcess = 0x0400;
     private const uint Synchronize = 0x00100000;
@@ -88,19 +89,23 @@ internal sealed class LaunchJob : IDisposable
         }
     }
 
-    internal Process Start(ProcessStartInfo start)
+    internal Process Start(ProcessStartInfo start, IntPtr input, IntPtr output)
     {
         string environment = string.Concat(start.EnvironmentVariables.Cast<DictionaryEntry>()
             .OrderBy(item => (string)item.Key, StringComparer.OrdinalIgnoreCase)
             .Select(item => item.Key + "=" + item.Value + "\0")) + "\0";
         var commandLine = new StringBuilder("\"" + start.FileName + "\" " + start.Arguments);
-        var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)) };
+        var startup = new StartupInfo
+        {
+            Size = Marshal.SizeOf(typeof(StartupInfo)), Flags = UseStandardHandles,
+            Input = input, Output = output, Error = output
+        };
         ProcessInfo info;
         IntPtr nativeEnvironment = Marshal.StringToHGlobalUni(environment);
         try
         {
             // The first BAT instruction runs only after its process has joined the job.
-            if (!CreateProcess(start.FileName, commandLine, IntPtr.Zero, IntPtr.Zero, false,
+            if (!CreateProcess(start.FileName, commandLine, IntPtr.Zero, IntPtr.Zero, true,
                 CreateSuspended | CreateUnicodeEnvironment | CreateNoWindow, nativeEnvironment,
                 start.WorkingDirectory, ref startup, out info))
                 throw new Win32Exception(Marshal.GetLastWin32Error());

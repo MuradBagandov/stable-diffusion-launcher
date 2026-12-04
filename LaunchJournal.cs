@@ -342,6 +342,11 @@ internal sealed class LaunchJournal : TableLayoutPanel
         errorButton.Enabled = lastError >= 0;
     }
 
+    internal string ReportLog()
+    {
+        return string.Join(Environment.NewLine, retained.Select(line => line.Text));
+    }
+
     internal void Append(IList<LogLine> lines)
     {
         if (lines.Count == 0) return;

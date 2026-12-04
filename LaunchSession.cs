@@ -72,6 +72,9 @@ internal sealed class LaunchSession : IDisposable
     private Process process;
     private long offset;
     private bool afterCarriageReturn, sawError, readWarning, finishedReading, workerChecked, legacyWriter;
+    private bool filesCleaned;
+    private string retainedLogHeader;
+    private DateTime completedAt, nextCleanup;
     private Uri candidate;
     private Task<bool> probe;
     private Task<string> stopTask;
@@ -87,6 +90,7 @@ internal sealed class LaunchSession : IDisposable
     private DateTime nextProbe, requestedAt;
 
     internal LaunchPhase Phase { get; private set; }
+    internal int Number { get { return number; } }
     internal Uri Address { get; private set; }
     internal Uri AnnouncedAddress { get { return candidate; } }
     internal string Status { get; private set; }
@@ -97,7 +101,7 @@ internal sealed class LaunchSession : IDisposable
         get
         {
             if (requestedAt == default(DateTime)) return null;
-            DateTime until = IsActive ? DateTime.UtcNow : files == null ? DateTime.MinValue : File.GetLastWriteTimeUtc(files.Result);
+            DateTime until = IsActive ? DateTime.UtcNow : completedAt;
             return until >= requestedAt ? until - requestedAt : (TimeSpan?)null;
         }
     }
@@ -133,7 +137,7 @@ internal sealed class LaunchSession : IDisposable
             if (!string.IsNullOrEmpty(Name))
                 return Name + (candidate != null ? " · " + candidate.Port : Port > 0 ? " · " + Port : "") +
                     (IsActive ? "" : " · завершён");
-            if (candidate == null) return number > 0 ? "Сеанс " + number : "Прежний сеанс";
+            if (candidate == null) return files != null && number > 0 ? "Сеанс " + number : "Прежний сеанс";
             return candidate.AbsoluteUri.TrimEnd('/') + (IsActive ? "" : " · завершён");
         }
     }
@@ -159,28 +163,26 @@ internal sealed class LaunchSession : IDisposable
 
     internal static IEnumerable<LaunchSession> RestoreAll(string fallbackPath)
     {
+        int number = 0;
         string legacyClosed = Path.Combine(SessionFiles.Root, "legacy-closed");
         if ((File.Exists(LegacyLogPath) || File.Exists(LegacyIdentity)) &&
             (!File.Exists(legacyClosed) || File.GetLastWriteTimeUtc(LegacyIdentity) > File.GetLastWriteTimeUtc(legacyClosed) ||
                 File.GetLastWriteTimeUtc(LegacyLogPath) > File.GetLastWriteTimeUtc(legacyClosed)))
         {
-            var legacy = new LaunchSession(null, fallbackPath, 0);
+            var legacy = new LaunchSession(null, fallbackPath, ++number);
             legacy.RestoreLegacy();
             yield return legacy;
         }
 
-        if (!Directory.Exists(SessionFiles.Root)) yield break;
-        int number = 0;
-        foreach (string directory in Directory.GetDirectories(SessionFiles.Root).OrderBy(Directory.GetCreationTimeUtc))
+        foreach (SessionFiles files in SessionFiles.Existing().ToArray())
         {
-            Guid id;
-            if (!Guid.TryParseExact(Path.GetFileName(directory), "N", out id)) continue;
-            var files = new SessionFiles(id);
+            if (files.TryCleanup(false)) continue;
             if (!File.Exists(files.Request) || File.Exists(files.Closed)) continue;
             var session = new LaunchSession(files, fallbackPath, ++number);
             session.Restore();
             yield return session;
         }
+        SessionWorker.PruneOldCopies();
     }
 
     private void Restore()
@@ -312,8 +314,11 @@ internal sealed class LaunchSession : IDisposable
         var updated = new SessionDetails { Name = name, Profile = details.Profile, Arguments = details.Arguments,
             WebUiVersion = details.WebUiVersion, IsBenchmark = details.IsBenchmark,
             RecoveryLimit = details.RecoveryLimit, RecoveryAttempt = details.RecoveryAttempt, ArgumentFindings = details.ArgumentFindings };
-        Directory.CreateDirectory(Path.GetDirectoryName(DetailsPath));
-        LaunchSettings.WriteJson(DetailsPath, updated);
+        if (!filesCleaned)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(DetailsPath));
+            LaunchSettings.WriteJson(DetailsPath, updated);
+        }
         details = updated;
     }
 
@@ -688,12 +693,16 @@ internal sealed class LaunchSession : IDisposable
 
     internal void CloseTab()
     {
-        if (files != null) SessionFiles.Write(files.Closed, "closed");
+        if (files != null)
+        {
+            if (!filesCleaned && Directory.Exists(files.DirectoryPath)) SessionFiles.Write(files.Closed, "closed");
+        }
         else
         {
             Directory.CreateDirectory(SessionFiles.Root);
             SessionFiles.Write(Path.Combine(SessionFiles.Root, "legacy-closed"), "closed");
         }
+        finishedReading = true;
     }
 
     internal IList<LogLine> Poll()
@@ -710,9 +719,33 @@ internal sealed class LaunchSession : IDisposable
             else if (!finishedReading) finishedReading = ReadOutput(true);
         }
 
+        CleanupFinished();
         LogLine[] updates = pending.ToArray();
         pending.Clear();
         return updates;
+    }
+
+    internal string ReadLogHeader()
+    {
+        if (retainedLogHeader != null) return retainedLogHeader;
+        try { return SessionTools.ReadLogHeader(LogPath); }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { return ""; }
+    }
+
+    internal bool CleanupFinished()
+    {
+        if (files == null || filesCleaned) return true;
+        if (IsActive || !finishedReading || stopTask != null || DateTime.UtcNow < nextCleanup) return false;
+        nextCleanup = DateTime.UtcNow.AddSeconds(3);
+        string header = ReadLogHeader();
+        if (completedAt == default(DateTime) && File.Exists(files.Result)) completedAt = File.GetLastWriteTimeUtc(files.Result);
+        if (files.TryCleanup(true))
+        {
+            retainedLogHeader = header;
+            filesCleaned = true;
+            SessionWorker.PruneOldCopies();
+        }
+        return filesCleaned;
     }
 
     private void PollStop()

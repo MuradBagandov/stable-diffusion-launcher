@@ -4,17 +4,25 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 internal sealed class SessionFiles
 {
     internal static readonly string Root = Path.Combine(Path.GetDirectoryName(LauncherState.Location), "sessions");
+    private static readonly HashSet<string> MetadataNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "launch.log", "request.txt", "worker.txt", "result.txt", "stop", "selective-stop",
+        "address.txt", "closed", "close-on-stop", "details.json", "ready.txt"
+    };
     internal readonly Guid Id;
     internal readonly string DirectoryPath;
 
@@ -36,6 +44,65 @@ internal sealed class SessionFiles
     internal string CloseOnStop { get { return FilePath("close-on-stop"); } }
     internal string Details { get { return FilePath("details.json"); } }
     internal string Ready { get { return FilePath("ready.txt"); } }
+    internal string WorkerMutex { get { return @"Local\StableDiffusionLauncher-worker-" + Id.ToString("N"); } }
+
+    internal static IEnumerable<SessionFiles> Existing()
+    {
+        if (!Directory.Exists(Root) || (File.GetAttributes(Root) & FileAttributes.ReparsePoint) != 0) yield break;
+        foreach (string directory in Directory.GetDirectories(Root).OrderBy(Directory.GetCreationTimeUtc))
+            if (Guid.TryParseExact(Path.GetFileName(directory), "N", out Guid id) &&
+                (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0) yield return new SessionFiles(id);
+    }
+
+    internal bool TryCleanup(bool finished)
+    {
+        try
+        {
+            if (!Directory.Exists(DirectoryPath)) return true;
+            if ((File.GetAttributes(Root) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(DirectoryPath) & FileAttributes.ReparsePoint) != 0) return false;
+            if (!finished && !File.Exists(Result) && !File.Exists(Closed))
+            {
+                if (File.Exists(Request) || Directory.GetLastWriteTimeUtc(DirectoryPath) > DateTime.UtcNow.AddSeconds(-30)) return false;
+                if (!File.Exists(Details) && Directory.EnumerateFileSystemEntries(DirectoryPath).Any()) return false;
+            }
+            if (Mutex.TryOpenExisting(WorkerMutex, out Mutex running))
+            {
+                running.Dispose();
+                return false;
+            }
+            using (Process worker = File.Exists(Worker) ? SessionWorker.FindProcess(File.ReadAllLines(Worker)) : null)
+                if (worker != null) return false;
+            using (LaunchJob job = LaunchJob.Open(Id))
+                if (job != null && job.WebUiProcessIds().Length != 0) return false;
+
+            LaunchComparison.RememberSuccessful(this);
+            foreach (string path in Directory.GetFiles(DirectoryPath))
+            {
+                if (path == Result || path == Closed) continue;
+                if (IsManagedFile(path)) File.Delete(path);
+            }
+            string[] remaining = Directory.GetFileSystemEntries(DirectoryPath);
+            if (remaining.Any(path => path != Result && path != Closed && IsManagedFile(path))) return false;
+            File.Delete(Result);
+            File.Delete(Closed);
+            if (remaining.All(path => path == Result || path == Closed)) Directory.Delete(DirectoryPath);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||
+            exception is Win32Exception || exception is System.Security.SecurityException) { return false; }
+    }
+
+    private static bool IsManagedFile(string path)
+    {
+        string name = Path.GetFileName(path);
+        if (MetadataNames.Contains(name)) return true;
+        const int temporarySuffixLength = 37;
+        int suffix = name.Length - temporarySuffixLength;
+        return suffix > 0 && name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) &&
+            name[suffix] == '.' && Guid.TryParseExact(name.Substring(suffix + 1, 32), "N", out _) &&
+            MetadataNames.Contains(name.Substring(0, suffix));
+    }
 
     internal string BatchCopy(string source)
     {
@@ -50,14 +117,35 @@ internal sealed class SessionFiles
 
 internal static class SessionWorker
 {
+    private static readonly string CurrentWorker = Path.Combine(SessionFiles.Root,
+        "worker-" + Assembly.GetExecutingAssembly().GetName().Version + ".exe");
+
+    internal static void PruneOldCopies()
+    {
+        try
+        {
+            if (!Directory.Exists(SessionFiles.Root) || (File.GetAttributes(SessionFiles.Root) & FileAttributes.ReparsePoint) != 0 ||
+                Directory.EnumerateDirectories(SessionFiles.Root).Any(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _))) return;
+            foreach (string file in Directory.GetFiles(SessionFiles.Root, "worker-*.exe"))
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                if (!string.Equals(Path.GetExtension(file), ".exe", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(file, CurrentWorker, StringComparison.OrdinalIgnoreCase) ||
+                    !Version.TryParse(name.Substring("worker-".Length), out _)) continue;
+                try { File.Delete(file); }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
+    }
+
     internal static Process Start(SessionFiles files)
     {
         // A running worker must not keep the user's launcher EXE locked when they replace it with an update.
-        string worker = Path.Combine(SessionFiles.Root, "worker-" + Assembly.GetExecutingAssembly().GetName().Version + ".exe");
-        if (!File.Exists(worker))
-            AtomicFile.Write(worker, File.ReadAllBytes(Assembly.GetExecutingAssembly().Location));
+        if (!File.Exists(CurrentWorker))
+            AtomicFile.Write(CurrentWorker, File.ReadAllBytes(Assembly.GetExecutingAssembly().Location));
 
-        return Process.Start(new ProcessStartInfo(worker, "--session-worker " + files.Id.ToString("N"))
+        return Process.Start(new ProcessStartInfo(CurrentWorker, "--session-worker " + files.Id.ToString("N"))
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = files.DirectoryPath
         });
@@ -65,9 +153,10 @@ internal static class SessionWorker
 
     internal static void Run(Guid id)
     {
+        var files = new SessionFiles(id);
         bool firstWorker;
-        using (var mutex = new Mutex(true, @"Local\StableDiffusionLauncher-worker-" + id.ToString("N"), out firstWorker))
-            if (firstWorker) RunSession(new SessionFiles(id));
+        using (var mutex = new Mutex(true, files.WorkerMutex, out firstWorker))
+            if (firstWorker) RunSession(files);
     }
 
     private static void RunSession(SessionFiles files)
@@ -94,8 +183,16 @@ internal static class SessionWorker
             {
                 try
                 {
-                    using (Process root = BatchFile.Launch(copy, files.Log, job))
+                    // Children inherit the pipe rather than the log file, so an open browser cannot retain the log.
+                    using (var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable, 64 * 1024))
+                    using (var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable))
+                    using (var log = new FileStream(files.Log, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                    using (Process root = BatchFile.Launch(copy, job, input.ClientSafePipeHandle.DangerousGetHandle(),
+                        output.ClientSafePipeHandle.DangerousGetHandle()))
                     {
+                        input.DisposeLocalCopyOfClientHandle();
+                        output.DisposeLocalCopyOfClientHandle();
+                        var buffer = new byte[64 * 1024];
                         bool stopped = false;
                         while (true)
                         {
@@ -106,9 +203,14 @@ internal static class SessionWorker
                                 break;
                             }
                             if (job.WebUiProcessIds().Length == 0) break;
-                            for (int i = 0; i < 4 && !File.Exists(files.StopRequest); i++) Thread.Sleep(125);
+                            for (int i = 0; i < 4 && !File.Exists(files.StopRequest); i++)
+                            {
+                                DrainLog(output, log, buffer);
+                                Thread.Sleep(125);
+                            }
                         }
                         root.WaitForExit();
+                        DrainLog(output, log, buffer);
                         SessionFiles.Write(files.Result, stopped ? "stopped" : root.ExitCode.ToString(CultureInfo.InvariantCulture));
                     }
                 }
@@ -133,6 +235,31 @@ internal static class SessionWorker
             }
         }
     }
+
+    private static void DrainLog(AnonymousPipeServerStream output, FileStream log, byte[] buffer)
+    {
+        int remaining = 1024 * 1024;
+        // A browser may still hold the pipe's writer after the BAT exits. Read available bytes without waiting for EOF.
+        while (remaining > 0)
+        {
+            if (!PeekNamedPipe(output.SafePipeHandle, IntPtr.Zero, 0, IntPtr.Zero, out uint available, IntPtr.Zero))
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (error == 109 || error == 233) break;
+                throw new Win32Exception(error);
+            }
+            if (available == 0) break;
+            int count = output.Read(buffer, 0, (int)Math.Min(available, Math.Min(buffer.Length, remaining)));
+            if (count == 0) break;
+            log.Write(buffer, 0, count);
+            remaining -= count;
+        }
+        log.Flush();
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool PeekNamedPipe(SafePipeHandle pipe, IntPtr buffer, uint size, IntPtr read,
+        out uint available, IntPtr remaining);
 
     internal static void StopPrevious(SessionFiles files)
     {

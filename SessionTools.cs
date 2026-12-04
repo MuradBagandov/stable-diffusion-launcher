@@ -97,14 +97,14 @@ internal static class SessionTools
         return newest;
     }
 
-    internal static void WriteReport(string destination, LaunchSession session, string sessionSummary)
+    internal static void WriteReport(string destination, LaunchSession session, string sessionSummary, string retainedLog)
     {
         if (string.Equals(Path.GetFullPath(destination), Path.GetFullPath(session.LogPath), StringComparison.OrdinalIgnoreCase))
             throw new IOException("Выберите отдельный файл для отчёта.");
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            string logHeader = ReadLogHeader(session.LogPath);
+            string logHeader = session.ReadLogHeader();
             string info = sessionSummary + "\r\n\r\nЛаунчер    " + typeof(SessionTools).Assembly.GetName().Version +
                 "\r\nWindows    " + Environment.OSVersion.VersionString +
                 "\r\nWebUI    " + (ExtractWebUiVersion(logHeader) ?? InstalledWebUiVersion(session.BatchPath) ?? "недоступна") +
@@ -114,9 +114,14 @@ internal static class SessionTools
             using (var archive = new ZipArchive(file, ZipArchiveMode.Create))
             {
                 using (var text = new StreamWriter(archive.CreateEntry("session.txt").Open(), new UTF8Encoding(true))) text.Write(info);
-                if (File.Exists(session.LogPath))
-                    using (var input = OpenLog(session.LogPath))
-                    using (Stream entry = archive.CreateEntry("launch.log").Open()) input.CopyTo(entry);
+                using (var input = OpenLog(session.LogPath))
+                {
+                    if (input != null)
+                        using (Stream entry = archive.CreateEntry("launch.log").Open()) input.CopyTo(entry);
+                    else if (!string.IsNullOrEmpty(retainedLog))
+                        using (var text = new StreamWriter(archive.CreateEntry("launch.log").Open(), new UTF8Encoding(true)))
+                            text.Write(retainedLog);
+                }
             }
             if (File.Exists(destination)) File.Replace(temporary, destination, null);
             else File.Move(temporary, destination);
@@ -126,17 +131,22 @@ internal static class SessionTools
 
     private static FileStream OpenLog(string path)
     {
-        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     internal static string ReadLogHeader(string path)
     {
-        if (!File.Exists(path)) return "";
-        using (var log = new StreamReader(OpenLog(path), Encoding.UTF8, true))
+        using (var stream = OpenLog(path))
         {
-            var buffer = new char[64 * 1024];
-            int count = log.ReadBlock(buffer, 0, buffer.Length);
-            return new string(buffer, 0, count);
+            if (stream == null) return "";
+            using (var log = new StreamReader(stream, Encoding.UTF8, true))
+            {
+                var buffer = new char[64 * 1024];
+                int count = log.ReadBlock(buffer, 0, buffer.Length);
+                return new string(buffer, 0, count);
+            }
         }
     }
 
