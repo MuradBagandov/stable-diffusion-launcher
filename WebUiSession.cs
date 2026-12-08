@@ -42,12 +42,12 @@ internal sealed class WebUiSession
         ApiEnabled = Find("--api", 'f') != null || Find("--nowebui", 'f') != null;
     }
 
-    private OptionOccurrence Find(string name, char kind)
+    internal OptionOccurrence Find(string name, char kind)
     {
         return ArgumentText.Find(arguments, new ArgumentOption { Name = name, Names = new[] { name }, Kind = kind }).LastOrDefault();
     }
 
-    private string Value(string name)
+    internal string Value(string name)
     {
         return Find(name, 't')?.Values.LastOrDefault();
     }
@@ -235,9 +235,9 @@ internal sealed class WebUiSession
             var details = new List<string>(3);
             ProgressState state = progress.state;
             if (state?.sampling_step >= 0 && state.sampling_steps > 0 && state.sampling_step <= state.sampling_steps)
-                details.Add("Шаг " + state.sampling_step + " из " + state.sampling_steps);
+                details.Add("Шаг " + state.sampling_step + "/" + state.sampling_steps);
             if (jobs > 1 && state.job_no >= 0 && state.job_no < jobs)
-                details.Add("Этап " + (state.job_no.Value + 1) + " из " + jobs);
+                details.Add("Этап " + (state.job_no.Value + 1) + "/" + jobs);
             double seconds = progress.eta_relative.GetValueOrDefault();
             string text = percent, summary = percent;
             if (seconds > 0 && seconds < TimeSpan.FromDays(7).TotalSeconds)
@@ -248,9 +248,9 @@ internal sealed class WebUiSession
                     : remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
                 text += "  ·  осталось ≈ " + eta;
                 summary += "  ·  " + eta;
-                details.Add("Осталось ≈ " + eta);
+                details.Add("≈ " + eta);
             }
-            return new GenerationReading(text, fraction, summary, true, runId, string.Join("   ·   ", details));
+            return new GenerationReading(text, fraction, summary, true, runId, string.Join(" · ", details));
         }
         catch (WebException exception)
         {
@@ -317,10 +317,18 @@ internal sealed class WebUiSession
 
     internal string ResultsDirectory(string kind)
     {
-        string data = Resolve(Value("--data-dir"), directory);
-        string output = Path.Combine(data, "outputs");
+        return ResultsDirectory(kind, ReadSettings());
+    }
+
+    internal Dictionary<string, object> ReadSettings()
+    {
         string config = CustomizationPath(true);
-        var settings = File.Exists(config) ? LaunchSettings.ReadJson<Dictionary<string, object>>(config) : null;
+        return File.Exists(config) ? LaunchSettings.ReadJson<Dictionary<string, object>>(config) : null;
+    }
+
+    internal string ResultsDirectory(string kind, Dictionary<string, object> settings)
+    {
+        string output = Path.Combine(DataDirectory, "outputs");
         string shared = Setting(settings, "outdir_samples");
         if (!string.IsNullOrWhiteSpace(shared)) return Resolve(shared, output);
 
@@ -330,13 +338,14 @@ internal sealed class WebUiSession
 
     internal string CustomizationPath(bool appearance)
     {
-        string data = Resolve(Value("--data-dir"), directory);
         return appearance
-            ? Resolve(Value("--ui-settings-file"), Path.Combine(data, "config.json"))
-            : Resolve(Value("--ui-config-file"), Path.Combine(data, "ui-config.json"));
+            ? Resolve(Value("--ui-settings-file"), Path.Combine(DataDirectory, "config.json"))
+            : Resolve(Value("--ui-config-file"), Path.Combine(DataDirectory, "ui-config.json"));
     }
 
-    private string Resolve(string value, string fallback)
+    internal string DataDirectory { get { return Resolve(Value("--data-dir"), directory); } }
+
+    internal string Resolve(string value, string fallback)
     {
         return string.IsNullOrWhiteSpace(value) ? fallback : Path.GetFullPath(Path.Combine(directory, value));
     }

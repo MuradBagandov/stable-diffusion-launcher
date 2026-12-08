@@ -60,10 +60,7 @@ internal sealed class NavigationButton : RadioButton
                     graphics.DrawLine(pen, 0, 7, 0, 2);
                     break;
                 case NavigationIcon.Sessions:
-                    graphics.DrawRectangle(pen, -8, -7, 16, 5);
-                    graphics.DrawRectangle(pen, -8, 2, 16, 5);
-                    graphics.DrawLine(pen, -5, -4.5f, -4, -4.5f);
-                    graphics.DrawLine(pen, -5, 4.5f, -4, 4.5f);
+                    Theme.DrawSessionsIcon(graphics, pen);
                     break;
                 case NavigationIcon.Journal:
                     graphics.DrawRectangle(pen, -6, -8, 12, 16);

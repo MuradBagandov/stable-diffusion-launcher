@@ -18,34 +18,26 @@ internal enum LaunchPhase
 
 internal enum DeferredAction { None, Stop, Restart }
 
-internal enum LogProgress { None, Steps, Total }
-
 internal sealed class LogLine
 {
-    private static readonly Regex ProgressLine = new Regex(
-        @"^\s*(?<total>Total progress:\s*)?(?<percent>[0-9]{1,3})%\s*\|.*\|\s*\d+/\d+\s*\[",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
     internal readonly string Text;
     internal readonly bool Error;
     internal readonly bool Warning;
     internal readonly LogProgress Progress;
     internal readonly int Percent;
+    internal readonly string Prefix;
+    internal string LevelName { get { return Error ? "ERROR" : Warning ? "WARN" : "INFO"; } }
+    internal int DisplayLength { get { return Prefix.Length + Text.Length + 1; } }
 
     internal LogLine(string text, bool error = false) : this(text, error, false) { }
 
-    internal LogLine(string text, bool error, bool warning)
+    internal LogLine(string text, bool error, bool warning, string time = null)
     {
-        Text = text;
+        Text = text.IndexOf('\r') < 0 ? text : text.Replace("\r\n", "\n").Replace('\r', '\n');
         Error = error;
-        Warning = !error && (warning || Regex.IsMatch(text, @"\b(?:WARNING|[A-Za-z]+Warning)\b", RegexOptions.IgnoreCase));
-        if (Error || Warning || text.IndexOf('%') < 0) return;
-        Match progress = ProgressLine.Match(text);
-        if (progress.Success)
-        {
-            Progress = progress.Groups["total"].Success ? LogProgress.Total : LogProgress.Steps;
-            Percent = int.Parse(progress.Groups["percent"].Value, CultureInfo.InvariantCulture);
-        }
+        Warning = !error && (warning || JournalRecords.IsWarning(text));
+        Prefix = "[" + (time ?? DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)) + "] " + LevelName.PadRight(5) + " ";
+        if (!Error && !Warning) Progress = LogProgressLine.Parse(text, out Percent);
     }
 }
 
@@ -54,18 +46,14 @@ internal sealed class LaunchSession : IDisposable
     private const int TailSize = 384 * 1024;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     private static readonly Encoding Oem = Encoding.GetEncoding(BatchFile.OemCodePage());
-    private static readonly Regex Ansi = new Regex(@"\x1b\[[0-?]*[ -/]*[@-~]");
     private static readonly Regex ServerAddress = new Regex(
         @"(?:Running on local URL:\s*|Uvicorn running on\s+)(https?\\?://[^\s]+)", RegexOptions.IgnoreCase);
-    private static readonly Regex ErrorLine = new Regex(
-        @"^\s*(?:Traceback\b|Launch unsuccessful\b|Couldn't launch\b|Unable to create venv\b|ERROR\b|FATAL\b|[A-Za-z]+Error:)",
-        RegexOptions.IgnoreCase);
-
     private static readonly string LegacyLogPath = Path.Combine(Path.GetDirectoryName(LauncherState.Location), "launch.log");
     private static readonly string LegacyIdentity = Path.ChangeExtension(LegacyLogPath, ".session");
     private readonly byte[] readBuffer = new byte[64 * 1024];
     private readonly List<byte> line = new List<byte>();
     private readonly List<LogLine> pending = new List<LogLine>();
+    private readonly JournalRecords legacyRecords = new JournalRecords();
     private readonly SessionFiles files;
     private readonly int number;
     private LaunchJob legacyJob;
@@ -263,9 +251,10 @@ internal sealed class LaunchSession : IDisposable
                 long start = Math.Max(0, stream.Length - TailSize);
                 if (start == 0) return;
                 stream.Position = start;
-                int value;
-                while ((value = stream.ReadByte()) != -1 && value != '\n' && value != '\r') { }
-                offset = stream.Position;
+                int count = stream.Read(readBuffer, 0, readBuffer.Length);
+                int end = 0;
+                while (end < count && readBuffer[end] != '\n' && readBuffer[end] != '\r') end++;
+                offset = start + Math.Min(end + 1, count);
                 pending.Add(new LogLine("[Лаунчер] Показан конец журнала. Полный вывод доступен в файле."));
             }
         }
@@ -833,7 +822,7 @@ internal sealed class LaunchSession : IDisposable
             using (var stream = new FileStream(LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 stream.Position = offset;
-                int count = stream.Read(readBuffer, 0, readBuffer.Length);
+                int count = stream.Read(readBuffer, 0, 32 * 1024);
                 offset += count;
                 for (int i = 0; i < count; i++) ReadByte(readBuffer[i]);
                 bool atEnd = offset >= stream.Length;
@@ -871,11 +860,12 @@ internal sealed class LaunchSession : IDisposable
         string text;
         try { text = Utf8.GetString(bytes); }
         catch (DecoderFallbackException) { text = Oem.GetString(bytes); }
+        text = LogProgressLine.WithoutAnsi(text.TrimStart('\ufeff'));
+        if (!JournalRecords.TryUnwrap(ref text, out string time, out JournalLevel level)) level = legacyRecords.Classify(text);
         text = text.TrimStart('\ufeff');
-        if (text.IndexOf('\x1b') >= 0) text = Ansi.Replace(text, "");
-        bool error = ErrorLine.IsMatch(text) || LaunchDiagnostics.Describe(text) != null;
+        bool error = level == JournalLevel.Error;
         sawError |= error;
-        pending.Add(new LogLine(text, error));
+        pending.Add(new LogLine(text, error, level == JournalLevel.Warning, time));
         Match match = ServerAddress.Match(text);
         if (!match.Success) return;
         Uri address = LocalAddress(match.Groups[1].Value.Replace(@"\:", ":"));

@@ -193,6 +193,7 @@ internal static class SessionWorker
                         input.DisposeLocalCopyOfClientHandle();
                         output.DisposeLocalCopyOfClientHandle();
                         var buffer = new byte[64 * 1024];
+                        var journal = new SessionLogWriter(log, Encoding.GetEncoding(BatchFile.OemCodePage()));
                         bool stopped = false;
                         while (true)
                         {
@@ -205,12 +206,14 @@ internal static class SessionWorker
                             if (job.WebUiProcessIds().Length == 0) break;
                             for (int i = 0; i < 4 && !File.Exists(files.StopRequest); i++)
                             {
-                                DrainLog(output, log, buffer);
+                                DrainLog(output, journal, buffer);
+                                journal.Flush();
                                 Thread.Sleep(125);
                             }
                         }
                         root.WaitForExit();
-                        DrainLog(output, log, buffer);
+                        DrainLog(output, journal, buffer);
+                        journal.Flush(finished: true);
                         SessionFiles.Write(files.Result, stopped ? "stopped" : root.ExitCode.ToString(CultureInfo.InvariantCulture));
                     }
                 }
@@ -236,7 +239,7 @@ internal static class SessionWorker
         }
     }
 
-    private static void DrainLog(AnonymousPipeServerStream output, FileStream log, byte[] buffer)
+    private static void DrainLog(AnonymousPipeServerStream output, SessionLogWriter log, byte[] buffer)
     {
         int remaining = 1024 * 1024;
         // A browser may still hold the pipe's writer after the BAT exits. Read available bytes without waiting for EOF.
@@ -251,10 +254,9 @@ internal static class SessionWorker
             if (available == 0) break;
             int count = output.Read(buffer, 0, (int)Math.Min(available, Math.Min(buffer.Length, remaining)));
             if (count == 0) break;
-            log.Write(buffer, 0, count);
+            log.Write(buffer, count);
             remaining -= count;
         }
-        log.Flush();
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -325,6 +327,14 @@ internal static class SessionWorker
         catch (InvalidOperationException) { return null; }
         catch (Win32Exception) { return null; }
         finally { found?.Dispose(); }
+    }
+
+    internal static int RequestedPort(OptionOccurrence option)
+    {
+        if (option == null) return 7860;
+        if (!int.TryParse(option.Values.LastOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int port) ||
+            port < 1 || port > 65535) throw new FormatException("Для --port укажите число от 1 до 65535.");
+        return port;
     }
 
     internal static int ChoosePort(int preferred, IEnumerable<int> reserved)

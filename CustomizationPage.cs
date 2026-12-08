@@ -115,7 +115,7 @@ internal sealed class CustomizationPage : Panel
         categoryFilter.DropDownClosed += (sender, args) => FillGrid();
         finder.Controls.Add(categoryFilter, 2, 0);
         finder.Controls.Add(changedOnly, 3, 0);
-        import = Theme.IconButton("Из изображения…", ImportImage, hint, DrawImageIcon);
+        import = Theme.IconButton("Из изображения…", ImportImage, hint, Theme.DrawImageIcon);
         finder.Controls.Add(import, 4, 0);
         reload = Theme.IconButton("Перечитать файл", Reload, hint, DrawReloadIcon);
         finder.Controls.Add(reload, 5, 0);
@@ -220,13 +220,6 @@ internal sealed class CustomizationPage : Panel
         footer.Controls.Add(apply, 4, 0);
         layout.Controls.Add(footer, 0, 4);
         UpdateActions();
-    }
-
-    private static void DrawImageIcon(Graphics graphics, Pen pen)
-    {
-        graphics.DrawRectangle(pen, -8, -7, 16, 14);
-        graphics.DrawEllipse(pen, 2, -4, 3, 3);
-        graphics.DrawLines(pen, new[] { new Point(-8, 5), new Point(-3, -1), new Point(1, 4), new Point(4, 1), new Point(8, 5) });
     }
 
     private static void DrawReloadIcon(Graphics graphics, Pen pen)

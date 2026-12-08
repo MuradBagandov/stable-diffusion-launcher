@@ -328,6 +328,14 @@ internal static class NativeScroll
         return true;
     }
 
+    internal static int VerticalPosition(IntPtr window, out bool atEnd)
+    {
+        var range = new RangeInfo { Size = Marshal.SizeOf(typeof(RangeInfo)), Mask = 7 }; // SIF_RANGE | SIF_PAGE | SIF_POS
+        atEnd = !GetScrollInfo(window, 1, ref range) ||
+            range.Position >= Math.Max(range.Minimum, range.Maximum - Math.Max(1, range.Page) + 1) - 1;
+        return range.Position;
+    }
+
     [DllImport("user32.dll")] private static extern bool GetScrollBarInfo(IntPtr window, int bar, ref BarInfo info);
     [DllImport("user32.dll")] private static extern bool GetScrollInfo(IntPtr window, int bar, ref RangeInfo info);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] internal static extern int GetWindowLong(IntPtr window, int index);

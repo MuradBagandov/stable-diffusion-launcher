@@ -100,7 +100,7 @@ internal sealed class HomeSessionList : Panel
             scale = new ProgressScale
             {
                 Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 1), Style = ProgressBarStyle.Continuous,
-                AccessibleName = "Прогресс генерации"
+                AccessibleName = "Прогресс генерации", Visible = false
             };
             scale.Click += (sender, args) => select();
             Controls.Add(scale, 0, 2);
@@ -147,7 +147,7 @@ internal sealed class HomeSessionList : Panel
             bool generating = Session.Phase == LaunchPhase.Ready && generation?.Busy == true;
             string statusText = StatusText(Session);
             if (generating && !string.IsNullOrEmpty(generation.Details))
-                statusText += " · " + generation.Details.Replace("   ·   ", " · ");
+                statusText += " · " + generation.Details;
             status.Text = statusText;
             SetHint(status, statusText);
             string hint = headline.Text + " · " + statusText;
@@ -163,15 +163,17 @@ internal sealed class HomeSessionList : Panel
 
             scale.UpdateFraction(generating ? generation.Fraction : 0);
             scale.AccessibleDescription = statusText;
+            scale.Visible = generating;
 
             int headerHeight = LogicalToDeviceUnits(HeaderHeight);
             int statusHeight = LogicalToDeviceUnits(StatusHeight);
             int progressHeight = LogicalToDeviceUnits(ProgressHeight);
             int rowGap = LogicalToDeviceUnits(RowGap);
             int inset = LogicalToDeviceUnits(9);
+            int statusInset = LogicalToDeviceUnits(4);
             headline.Margin = new Padding(inset, 0, 0, 0);
             address.Margin = new Padding(0, 0, inset, 0);
-            status.Margin = new Padding(inset, 0, inset, 0);
+            status.Margin = new Padding(statusInset, 0, statusInset, 0);
             Padding = new Padding(0, 0, 0, rowGap);
             ColumnStyles[1].Width = LogicalToDeviceUnits(184) + inset;
             RowStyles[0].Height = headerHeight;

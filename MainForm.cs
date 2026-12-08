@@ -12,8 +12,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: AssemblyVersion("1.35.0.0")]
-[assembly: AssemblyFileVersion("1.35.0.0")]
+[assembly: AssemblyVersion("1.40.0.0")]
+[assembly: AssemblyFileVersion("1.40.0.0")]
 [assembly: AssemblyTitle("Stable Diffusion Launcher")]
 [assembly: AssemblyDescription("AUTOMATIC1111 WebUI launcher")]
 
@@ -127,6 +127,13 @@ internal static class Theme
         return button;
     }
 
+    internal static Button ToolbarIconButton(string label, Action click, ToolTip hints, Action<Graphics, Pen> draw)
+    {
+        Button button = IconButton(label, click, hints, draw);
+        button.Anchor = AnchorStyles.Right;
+        return button;
+    }
+
     internal static void UseMutedDisabledText(Button button)
     {
         // Flat WinForms buttons use a system color for disabled text, regardless of ForeColor.
@@ -221,14 +228,34 @@ internal static class Theme
         using (var ink = new Pen(Accent, 1.5f))
         {
             ink.LineJoin = LineJoin.Round;
-            graphics.DrawPolygon(ink, new[]
-            {
-                new Point(-9, 6), new Point(-9, -6), new Point(-3, -6), new Point(0, -3),
-                new Point(7, -3), new Point(7, 0), new Point(10, 0), new Point(7, 6)
-            });
-            graphics.DrawLines(ink, new[] { new Point(-9, 6), new Point(-5, 0), new Point(7, 0) });
+            DrawFolderIcon(graphics, ink);
         }
         graphics.Restore(previous);
+    }
+
+    internal static void DrawFolderIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawPolygon(pen, new[]
+        {
+            new Point(-9, 6), new Point(-9, -6), new Point(-3, -6), new Point(0, -3),
+            new Point(7, -3), new Point(7, 0), new Point(10, 0), new Point(7, 6)
+        });
+        graphics.DrawLines(pen, new[] { new Point(-9, 6), new Point(-5, 0), new Point(7, 0) });
+    }
+
+    internal static void DrawImageIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawRectangle(pen, -8, -7, 16, 14);
+        graphics.DrawEllipse(pen, 2, -4, 3, 3);
+        graphics.DrawLines(pen, new[] { new Point(-8, 5), new Point(-3, -1), new Point(1, 4), new Point(4, 1), new Point(8, 5) });
+    }
+
+    internal static void DrawSessionsIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawRectangle(pen, -8, -7, 16, 5);
+        graphics.DrawRectangle(pen, -8, 2, 16, 5);
+        graphics.DrawLine(pen, -5, -4.5f, -4, -4.5f);
+        graphics.DrawLine(pen, -5, 4.5f, -4, 4.5f);
     }
 
     internal static TextBox TextBox(string name, bool mono = false)
@@ -439,7 +466,7 @@ internal sealed class MainForm : Form
 
     private TextBox path, search;
     private ComboBox group;
-    private ComboBox installationChoice, profileChoice;
+    private ComboBox installationChoice, profileChoice, parameterProfileChoice;
     private CheckBox favoritesOnly, enabledOnly;
     private readonly HashSet<ArgumentOption> changedOptions = new HashSet<ArgumentOption>();
     private SplitContainer split;
@@ -450,7 +477,7 @@ internal sealed class MainForm : Form
     private Control detailValueFrame;
     private ArgumentOption describedOption;
     private Button toggle, edit, launchButton;
-    private Button previousArguments, newSessionButton;
+    private Button previousArguments, newSessionButton, loadProfile, saveProfileChanges;
     private Control launchPage, sessionsPage, parametersPage, journalPage;
     private CustomizationPage customizationPage;
     private SessionTabs sessionTabs;
@@ -604,7 +631,7 @@ internal sealed class MainForm : Form
             {
                 if (journalTab.Checked)
                 {
-                    if (sessionTabs.SelectedTab != null) journalPanes[sessionTabs.SelectedTab].OpenSearch(this);
+                    if (sessionTabs.SelectedTab != null) journalPanes[sessionTabs.SelectedTab].FocusSearch();
                 }
                 else if (customizationTab.Checked) customizationPage.FocusSearch();
                 else
@@ -635,7 +662,6 @@ internal sealed class MainForm : Form
     private void SelectPage(Control page)
     {
         if (activePage == page) return;
-        if (page != journalPage && sessionTabs.SelectedTab != null) journalPanes[sessionTabs.SelectedTab].CloseSearch();
         if (activePage == parametersPage)
         {
             grid.ShowCellToolTips = false;
@@ -799,7 +825,6 @@ internal sealed class MainForm : Form
         }
         if (!HasCurrentSessions()) return;
         e.Cancel = true;
-        if (sessionTabs.SelectedTab != null) journalPanes[sessionTabs.SelectedTab].CloseSearch();
         HideToTray();
     }
 
@@ -977,7 +1002,6 @@ internal sealed class MainForm : Form
         foreach (TabPage page in sessionTabs.TabPages)
         {
             var session = (LaunchSession)page.Tag;
-            journalPanes[page].CloseSearch();
             try
             {
                 if (session.StopForExit()) trayExitSessions.Add(session);
@@ -1103,7 +1127,7 @@ internal sealed class MainForm : Form
         var layout = Theme.Table(1, 1);
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var center = new Panel { Anchor = AnchorStyles.None, Margin = Padding.Empty, Size = new Size(560, 72) };
+        var center = new Panel { Anchor = AnchorStyles.None, Margin = Padding.Empty, Size = new Size(480, 72) };
 
         var controls = Theme.Table(2, 1);
         controls.Dock = DockStyle.Top;
@@ -1173,7 +1197,7 @@ internal sealed class MainForm : Form
     private void RoundHomeButton(Button button)
     {
         int width = button.Width, height = button.Height;
-        int corner = Math.Min(LogicalToDeviceUnits(6), Math.Min(width, height));
+        int corner = Math.Min(LogicalToDeviceUnits(10), Math.Min(width, height));
         if (corner < 2) return;
         using (var outline = new GraphicsPath())
         {
@@ -1359,25 +1383,37 @@ internal sealed class MainForm : Form
     private void RefreshLaunchChoices()
     {
         installationChoice.BeginUpdate();
-        profileChoice.BeginUpdate();
         try
         {
             installationChoice.Items.Clear();
             foreach (Installation installation in launchSettings.Installations) installationChoice.Items.Add(installation);
             installationChoice.SelectedItem = launchSettings.Find(state.Path);
-            profileChoice.Items.Clear();
-            profileChoice.Items.Add("Из BAT-файла");
-            foreach (StartupProfile profile in launchSettings.Profiles) profileChoice.Items.Add(profile);
-            StartupProfile active = launchSettings.Profiles.Find(item => item.Name == launchSettings.SelectedProfile);
-            profileChoice.SelectedItem = active ?? (object)profileChoice.Items[0];
         }
-        finally
-        {
-            profileChoice.EndUpdate();
-            installationChoice.EndUpdate();
-        }
+        finally { installationChoice.EndUpdate(); }
+        RefreshProfileChoices();
         previousArguments.Enabled = launchSettings.Find(state.Path)?.PreviousArguments != null;
         UpdateHomeButton();
+    }
+
+    private void RefreshProfileChoices()
+    {
+        FillProfileChoice(profileChoice, "Из BAT-файла", launchSettings.SelectedProfile);
+        FillProfileChoice(parameterProfileChoice, "Не выбран", launchSettings.SelectedParameterProfile);
+        loadProfile.Enabled = saveProfileChanges.Enabled = parameterProfileChoice.SelectedItem is StartupProfile;
+    }
+
+    private void FillProfileChoice(ComboBox selector, string defaultItem, string name)
+    {
+        selector.BeginUpdate();
+        try
+        {
+            selector.Items.Clear();
+            selector.Items.Add(defaultItem);
+            foreach (StartupProfile profile in launchSettings.Profiles) selector.Items.Add(profile);
+            StartupProfile selected = launchSettings.Profiles.Find(profile => profile.Name == name);
+            selector.SelectedItem = selected ?? (object)defaultItem;
+        }
+        finally { selector.EndUpdate(); }
     }
 
     private void UpdateResources()
@@ -1418,7 +1454,7 @@ internal sealed class MainForm : Form
         emptyJournal.Dock = DockStyle.Fill;
         root.Controls.Add(emptyJournal);
 
-        var group = Theme.Panel(1, 3, Theme.Surface, new Padding(12, 8, 12, 8));
+        var group = Theme.Table(1, 3);
         group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         group.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         group.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -1435,7 +1471,7 @@ internal sealed class MainForm : Form
         sessionTabs.CloseTab += RequestSessionClose;
         sessionTabs.SelectedIndexChanged += (sender, args) => ShowSelectedJournal();
         group.Controls.Add(sessionTabs, 0, 0);
-        journalConsole = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Theme.Surface };
+        journalConsole = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Theme.Background };
         group.Controls.Add(journalConsole, 0, 1);
         generation = new GenerationOverview(InterruptSelectedGeneration) { BackColor = Theme.Stripe };
         group.Controls.Add(generation, 0, 2);
@@ -1446,10 +1482,7 @@ internal sealed class MainForm : Form
     private void ShowSelectedJournal()
     {
         foreach (var pane in journalPanes)
-        {
             pane.Value.Visible = pane.Key == sessionTabs.SelectedTab;
-            if (pane.Key != sessionTabs.SelectedTab) pane.Value.CloseSearch();
-        }
         LaunchSession session = SelectedSession;
         if (generation != null) UpdateGenerationPanel(session);
         resources.SelectSession(session);
@@ -1519,13 +1552,15 @@ internal sealed class MainForm : Form
     private Control BuildParameters()
     {
         var root = Theme.Table(1, 2);
+        var actionHints = new ToolTip();
+        root.Disposed += (sender, args) => actionHints.Dispose();
         root.Padding = new Padding(22, 14, 22, 10);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 98));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var installation = Theme.Panel(1, 3, Theme.Surface, new Padding(14, 6, 14, 5));
         installation.Margin = new Padding(0, 0, 0, 8);
-        installation.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        installation.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.FieldHeight));
         installation.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.FieldHeight));
         installation.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var tools = Theme.Table(5, 1);
@@ -1535,15 +1570,9 @@ internal sealed class MainForm : Form
         Label folderLabel = Theme.Label("Папка программы", size: 10, style: FontStyle.Bold);
         folderLabel.Anchor = AnchorStyles.Left;
         tools.Controls.Add(folderLabel, 0, 0);
-        Button check = Theme.ActionButton("Проверить установку…", CheckInstallation, 181);
-        check.Height = 34;
-        tools.Controls.Add(check, 2, 0);
-        Button benchmark = Theme.ActionButton("Тест профилей…", ShowBenchmark, 140);
-        benchmark.Height = 34;
-        tools.Controls.Add(benchmark, 3, 0);
-        Button automation = Theme.ActionButton("Автоматизация…", ShowAutomation, 138);
-        automation.Height = 34;
-        tools.Controls.Add(automation, 4, 0);
+        tools.Controls.Add(Theme.ToolbarIconButton("Проверить установку…", CheckInstallation, actionHints, DrawInstallationCheck), 2, 0);
+        tools.Controls.Add(Theme.ToolbarIconButton("Тест профилей…", ShowBenchmark, actionHints, DrawBenchmarkIcon), 3, 0);
+        tools.Controls.Add(Theme.ToolbarIconButton("Автоматизация…", ShowAutomation, actionHints, DrawAutomationIcon), 4, 0);
         installation.Controls.Add(tools, 0, 0);
         path = Theme.TextBox("Папка Stable Diffusion", true);
         path.ReadOnly = true;
@@ -1557,15 +1586,16 @@ internal sealed class MainForm : Form
         configuration.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         configuration.RowStyles.Add(new RowStyle(SizeType.Absolute, 57));
 
-        var header = Theme.Table(5, 1);
+        var header = Theme.Table(9, 1);
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for (int i = 0; i < 6; i++) header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         Label heading = Theme.Label("Параметры запуска", size: 11, style: FontStyle.Bold);
         heading.Anchor = AnchorStyles.Left;
+        heading.Margin = new Padding(0, 0, 14, 0);
         header.Controls.Add(heading, 0, 0);
+        AddParameterProfileControls(header, actionHints);
         var wikiLink = new LinkLabel
         {
             Text = "Справочник WebUI", AutoSize = true, LinkColor = Theme.Accent, ActiveLinkColor = Theme.Text,
@@ -1576,17 +1606,11 @@ internal sealed class MainForm : Form
             using (Process.Start(new ProcessStartInfo(Wiki) { UseShellExecute = true })) { }
         });
         tools.Controls.Add(wikiLink, 1, 0);
-        var advisorHint = new ToolTip();
-        Button advisorButton = Theme.IconButton("Советчик по настройкам", ShowAdvisor, advisorHint, DrawAdvisorIcon);
-        advisorButton.Anchor = AnchorStyles.Right;
-        advisorButton.Size = new Size(38, 38);
-        advisorButton.Disposed += (sender, args) => advisorHint.Dispose();
-        header.Controls.Add(advisorButton, 1, 0);
-        Button profiles = Theme.ActionButton("Профили…", () => { }, 111);
-        Theme.AttachMenu(profiles, PopulateProfilesMenu);
-        header.Controls.Add(Theme.ActionButton("Проверить аргументы…", ShowArgumentChecks, 182), 2, 0);
-        header.Controls.Add(profiles, 3, 0);
-        header.Controls.Add(Theme.ActionButton("Загрузить из BAT", Reload, 150), 4, 0);
+        Button advisor = Theme.ToolbarIconButton("Советчик по настройкам", ShowAdvisor, actionHints, DrawAdvisorIcon);
+        advisor.Margin = new Padding(12, 0, 0, 0);
+        header.Controls.Add(advisor, 6, 0);
+        header.Controls.Add(Theme.ToolbarIconButton("Проверить аргументы…", ShowArgumentChecks, actionHints, DrawArgumentsCheck), 7, 0);
+        header.Controls.Add(Theme.ToolbarIconButton("Загрузить из BAT", Reload, actionHints, DrawLoadBatIcon), 8, 0);
         configuration.Controls.Add(header, 0, 0);
 
         split = new SplitContainer
@@ -1618,6 +1642,103 @@ internal sealed class MainForm : Form
         configuration.Controls.Add(footer, 0, 2);
         root.Controls.Add(configuration, 0, 1);
         return root;
+    }
+
+    private void AddParameterProfileControls(TableLayoutPanel header, ToolTip hints)
+    {
+        header.Controls.Add(FilterLabel("Профиль"), 1, 0);
+        parameterProfileChoice = FilterBox("Профиль во вкладке «Параметры»");
+        parameterProfileChoice.SelectionChangeCommitted += (sender, args) => TryAction(() =>
+        {
+            launchSettings.SelectedParameterProfile = (parameterProfileChoice.SelectedItem as StartupProfile)?.Name;
+            loadProfile.Enabled = saveProfileChanges.Enabled = parameterProfileChoice.SelectedItem is StartupProfile;
+            PersistLaunchSettings();
+        });
+        header.Controls.Add(parameterProfileChoice, 2, 0);
+        loadProfile = Theme.ToolbarIconButton("Загрузить в черновик", () => TryAction(LoadProfileIntoDraft), hints, DrawLoadProfileIcon);
+        header.Controls.Add(loadProfile, 3, 0);
+        saveProfileChanges = Theme.ToolbarIconButton("Сохранить изменения в профиль…", () => TryAction(SaveChangesToProfile),
+            hints, DrawSaveProfileIcon);
+        header.Controls.Add(saveProfileChanges, 4, 0);
+        Button profiles = Theme.ToolbarIconButton("Профили…", () => { }, hints, DrawProfilesIcon);
+        Theme.AttachMenu(profiles, PopulateProfilesMenu);
+        header.Controls.Add(profiles, 5, 0);
+    }
+
+    private static void DrawInstallationCheck(Graphics graphics, Pen pen)
+    {
+        graphics.DrawPolygon(pen, new[]
+        {
+            new Point(-9, 7), new Point(-9, -7), new Point(-3, -7),
+            new Point(0, -4), new Point(9, -4), new Point(9, 7)
+        });
+        DrawCheckMark(graphics, pen, 0, 2);
+    }
+
+    private static void DrawBenchmarkIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawArc(pen, -9, -8, 18, 18, 180, 180);
+        graphics.DrawLine(pen, 0, 3, 4, -4);
+        graphics.DrawLine(pen, -8, 6, 8, 6);
+    }
+
+    private static void DrawAutomationIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawPolygon(pen, new[]
+        {
+            new Point(-1, -9), new Point(-7, 1), new Point(-1, 1), new Point(-3, 9),
+            new Point(7, -2), new Point(1, -2), new Point(4, -9)
+        });
+    }
+
+    private static void DrawArgumentsCheck(Graphics graphics, Pen pen)
+    {
+        graphics.DrawRectangle(pen, -7, -9, 14, 18);
+        graphics.DrawLine(pen, -4, -5, 4, -5);
+        graphics.DrawLine(pen, -4, -2, 2, -2);
+        DrawCheckMark(graphics, pen, 0, 4);
+    }
+
+    private static void DrawCheckMark(Graphics graphics, Pen pen, int x, int y)
+    {
+        graphics.DrawLines(pen, new[] { new Point(x - 3, y), new Point(x - 1, y + 2), new Point(x + 4, y - 3) });
+    }
+
+    private static void DrawProfilesIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawRectangle(pen, -8, -4, 13, 11);
+        graphics.DrawLines(pen, new[] { new Point(-5, -8), new Point(9, -8), new Point(9, 3) });
+        graphics.DrawLine(pen, -5, 0, 2, 0);
+        graphics.DrawLine(pen, -5, 3, 0, 3);
+    }
+
+    private static void DrawLoadBatIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawLine(pen, 0, -9, 0, 2);
+        graphics.DrawLines(pen, new[] { new Point(-4, -2), new Point(0, 2), new Point(4, -2) });
+        graphics.DrawLines(pen, new[] { new Point(-8, 2), new Point(-8, 7), new Point(8, 7), new Point(8, 2) });
+    }
+
+    private static void DrawLoadProfileIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawLines(pen, new[]
+        {
+            new Point(-6, -4), new Point(-6, -8), new Point(2, -8), new Point(7, -3),
+            new Point(7, 8), new Point(-6, 8), new Point(-6, 4)
+        });
+        graphics.DrawLines(pen, new[] { new Point(2, -8), new Point(2, -3), new Point(7, -3) });
+        graphics.DrawLine(pen, -9, 0, 1, 0);
+        graphics.DrawLines(pen, new[] { new Point(-2, -3), new Point(1, 0), new Point(-2, 3) });
+    }
+
+    private static void DrawSaveProfileIcon(Graphics graphics, Pen pen)
+    {
+        graphics.DrawPolygon(pen, new[]
+        {
+            new Point(-8, -8), new Point(4, -8), new Point(8, -4), new Point(8, 8), new Point(-8, 8)
+        });
+        graphics.DrawRectangle(pen, -4, -8, 7, 6);
+        graphics.DrawRectangle(pen, -5, 1, 10, 7);
     }
 
     private static void DrawAdvisorIcon(Graphics graphics, Pen pen)
@@ -2056,7 +2177,7 @@ internal sealed class MainForm : Form
 
     private void PopulateProfilesMenu(ContextMenuStrip menu)
     {
-        var selected = profileChoice.SelectedItem as StartupProfile;
+        var selected = parameterProfileChoice.SelectedItem as StartupProfile;
         menu.Items.Add("Сохранить текущие как профиль…", null, (sender, args) => TryAction(SaveProfile));
         if (selected != null)
         {
@@ -2065,9 +2186,10 @@ internal sealed class MainForm : Form
             menu.Items.Add("Удалить профиль «" + selected.Name + "»", null, (sender, args) => TryAction(() =>
             {
                 launchSettings.Profiles.Remove(selected);
-                launchSettings.SelectedProfile = null;
+                launchSettings.SelectedParameterProfile = null;
+                if (launchSettings.SelectedProfile == selected.Name) launchSettings.SelectedProfile = null;
                 PersistLaunchSettings();
-                RefreshLaunchChoices();
+                RefreshProfileChoices();
             }));
         }
     }
@@ -2081,9 +2203,34 @@ internal sealed class MainForm : Form
             throw new InvalidOperationException("Профиль с таким названием уже существует. В меню профилей можно изменить его аргументы.");
         if (!LaunchDialogs.ConfirmProfileArguments(this, ArgumentChecks.Check(arguments, source))) return;
         launchSettings.Profiles.Add(new StartupProfile { Name = name, Arguments = arguments });
-        launchSettings.SelectedProfile = name;
+        launchSettings.SelectedParameterProfile = name;
         PersistLaunchSettings();
-        RefreshLaunchChoices();
+        RefreshProfileChoices();
+    }
+
+    private void LoadProfileIntoDraft()
+    {
+        if (!(parameterProfileChoice.SelectedItem is StartupProfile profile)) return;
+        string arguments = profile.Arguments ?? "";
+        if (state.Draft != null && command != arguments &&
+            !LaunchDialogs.Confirm(this, "Загрузка профиля", "Заменить текущий черновик аргументами профиля «" + profile.Name + "»?", "Заменить"))
+            return;
+        SetCommand(arguments);
+    }
+
+    private void SaveChangesToProfile()
+    {
+        if (!(parameterProfileChoice.SelectedItem is StartupProfile profile)) return;
+        string before = profile.Arguments ?? "";
+        string arguments = ArgumentText.NormalizeLineEntry(command);
+        if (before == arguments)
+        {
+            ShowStatus("Профиль «" + profile.Name + "» уже содержит эти параметры.");
+            return;
+        }
+        if (!LaunchDialogs.ReviewChanges(this, before, arguments, ArgumentChecks.Check(arguments, source), profile.Name)) return;
+        SaveProfileArguments(profile, arguments);
+        ShowStatus("Изменения сохранены в профиль «" + profile.Name + "».");
     }
 
     private void EditProfile(StartupProfile profile)
@@ -2093,8 +2240,19 @@ internal sealed class MainForm : Form
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Values[0] == profile.Arguments) return;
             string arguments = dialog.Values[0];
             if (!LaunchDialogs.ConfirmProfileArguments(this, ArgumentChecks.Check(arguments, source))) return;
-            profile.Arguments = arguments;
-            PersistLaunchSettings();
+            SaveProfileArguments(profile, arguments);
+        }
+    }
+
+    private void SaveProfileArguments(StartupProfile profile, string arguments)
+    {
+        string previous = profile.Arguments;
+        profile.Arguments = arguments;
+        try { PersistLaunchSettings(); }
+        catch
+        {
+            profile.Arguments = previous;
+            throw;
         }
     }
 
@@ -2343,8 +2501,9 @@ internal sealed class MainForm : Form
     {
         TryAction(() =>
         {
-            string arguments = (profileChoice.SelectedItem as StartupProfile)?.Arguments ?? command;
-            LaunchDialogs.ShowText(this, "Проверка установки", SessionTools.CheckInstallation(state.Path, arguments));
+            var profile = parameterProfileChoice.SelectedItem as StartupProfile;
+            using (var dialog = new InstallationCheckDialog(state.Path, profile?.Arguments ?? command, profile?.Name, ReservedSessionPorts()))
+                dialog.ShowDialog(this);
         });
     }
 
@@ -2650,21 +2809,22 @@ internal sealed class MainForm : Form
         var arguments = ArgumentText.Parse(selectedArguments);
         ArgumentOption portOption = catalog.First(option => option.Name == "--port");
         var occurrences = ArgumentText.Find(arguments, portOption);
-        int requestedPort = 7860;
-        if (occurrences.Count != 0 &&
-            (!int.TryParse(occurrences.Last().Values.LastOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out requestedPort)
-                || requestedPort < 1 || requestedPort > 65535))
-            throw new FormatException("Для --port укажите число от 1 до 65535.");
+        int requestedPort = SessionWorker.RequestedPort(occurrences.LastOrDefault());
 
         int preferredPort = restarting != null && restarting.Port > 0 ? restarting.Port : requestedPort;
-        var active = sessionTabs.TabPages.Cast<TabPage>().Select(page => (LaunchSession)page.Tag).Where(item => item.IsActive).ToList();
-        var reserved = active.Select(item => item.Port)
-            .Concat(active.Where(item => item.AnnouncedAddress != null).Select(item => item.AnnouncedAddress.Port));
-        int port = SessionWorker.ChoosePort(preferredPort, reserved);
+        int port = SessionWorker.ChoosePort(preferredPort, ReservedSessionPorts());
         string effective = port == requestedPort && occurrences.Count == 1
             ? selectedArguments
             : ArgumentText.Update(arguments, portOption, new[] { port.ToString(CultureInfo.InvariantCulture) });
         session.Start(batch, effective, port);
+    }
+
+    private int[] ReservedSessionPorts()
+    {
+        return sessionTabs.TabPages.Cast<TabPage>().Select(page => (LaunchSession)page.Tag)
+            .Where(session => session.IsActive)
+            .SelectMany(session => session.AnnouncedAddress == null ? new[] { session.Port } :
+                new[] { session.Port, session.AnnouncedAddress.Port }).ToArray();
     }
 
     private void ShowState()

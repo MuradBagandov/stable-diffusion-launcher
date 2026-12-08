@@ -27,6 +27,7 @@ internal sealed class LaunchSettings
     public List<Installation> Installations { get; set; } = new List<Installation>();
     public List<StartupProfile> Profiles { get; set; } = new List<StartupProfile>();
     public string SelectedProfile { get; set; }
+    public string SelectedParameterProfile { get; set; }
     public bool Notifications { get; set; } = true;
     public bool GenerationNotifications { get; set; } = true;
     public bool GlobalHotkey { get; set; } = true;

@@ -40,6 +40,13 @@ internal sealed class BatchFile
         return assignment != null;
     }
 
+    internal string ReadSetting(string name)
+    {
+        string text = Encoding.GetEncoding(encoding.CodePage).GetString(original).TrimStart('\ufeff');
+        string pattern = @"(?im)^[ \t]*@?set[ \t]+""?" + Regex.Escape(name) + @"[ \t]*=[ \t]*(?<value>[^\r\n]*)";
+        return Regex.Matches(text, pattern).Cast<Match>().LastOrDefault()?.Groups["value"].Value.Trim().Trim('"');
+    }
+
     [DllImport("kernel32.dll")]
     private static extern uint GetOEMCP();
 

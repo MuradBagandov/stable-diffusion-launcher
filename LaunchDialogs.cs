@@ -29,9 +29,10 @@ internal static class LaunchDialogs
         }
     }
 
-    internal static bool ReviewChanges(IWin32Window owner, string before, string after, IList<ArgumentFinding> issues)
+    internal static bool ReviewChanges(IWin32Window owner, string before, string after, IList<ArgumentFinding> issues,
+        string profile = null)
     {
-        using (var dialog = new LauncherDialog("Сравнение параметров BAT", true))
+        using (var dialog = new LauncherDialog(profile == null ? "Сравнение параметров BAT" : "Сравнение параметров профиля", true))
         {
             bool hasIssues = issues.Count != 0;
             var layout = Theme.Table(1, hasIssues ? 5 : 3);
@@ -52,6 +53,7 @@ internal static class LaunchDialogs
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 49));
             var lines = Theme.DescriptionBox();
             lines.Font = Theme.Mono;
+            if (profile != null) Append(lines, "Профиль «" + profile + "»\n\n", Theme.Accent);
             Append(lines, "Изменения аргументов\n", Theme.Text);
             foreach (var change in Changes(before, after))
                 Append(lines, change.Key + "\n", change.Value);
@@ -63,7 +65,8 @@ internal static class LaunchDialogs
             layout.Controls.Add(new ScrollTextHost(details), 0, row++);
             lines.Select(0, 0);
             details.Select(0, 0);
-            AddButtons(dialog, layout, row, hasIssues ? "Всё равно сохранить" : "Сохранить параметры");
+            string saveLabel = profile == null ? "Сохранить параметры" : "Сохранить профиль";
+            AddButtons(dialog, layout, row, hasIssues ? "Всё равно сохранить" : saveLabel);
             if (hasIssues) FocusCancel(dialog);
             dialog.SetContent(layout, new Size(740, hasIssues ? 550 : 421), new Size(500, hasIssues ? 452 : 275));
             return dialog.ShowDialog(owner) == DialogResult.OK;

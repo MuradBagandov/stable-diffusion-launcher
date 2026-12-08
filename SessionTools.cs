@@ -32,52 +32,6 @@ internal static class SessionTools
         return string.Join(Environment.NewLine, fields);
     }
 
-    internal static string CheckInstallation(string batchPath, string arguments)
-    {
-        string folder = Path.GetDirectoryName(Path.GetFullPath(batchPath));
-        var rows = new List<string> { folder, "" };
-        if (!File.Exists(batchPath)) return folder + "\n\nФайл webui-user.bat не найден.";
-        string python = PythonPath(batchPath);
-        rows.Add(python == null ? "Python    Путь не подтверждён. Проверьте PYTHON в webui-user.bat и переменную PATH." : "Python    " + python);
-        string data = Resolve(folder, Argument(arguments, "--data-dir"), folder);
-        string models = Resolve(folder, Argument(arguments, "--models-dir"), Path.Combine(data, "models"));
-        string checkpoints = Resolve(folder, Argument(arguments, "--ckpt-dir"), Path.Combine(models, "Stable-diffusion"));
-        AddFolder(rows, "Папка данных", data);
-        AddFolder(rows, "Папка моделей", models);
-        AddFolder(rows, "Папка контрольных точек", checkpoints);
-        string checkpoint = Argument(arguments, "--ckpt");
-        if (!string.IsNullOrWhiteSpace(checkpoint))
-        {
-            string path = Resolve(folder, checkpoint, null);
-            rows.Add("Модель из --ckpt    " + (File.Exists(path) ? path : "Файл не найден · " + path));
-        }
-        try
-        {
-            string volume = Path.GetPathRoot(data);
-            var drive = new DriveInfo(volume);
-            if (drive.IsReady) rows.Add("Свободно на диске " + volume + "    " +
-                (drive.AvailableFreeSpace / (1024d * 1024 * 1024)).ToString("0.0", CultureInfo.CurrentCulture) + " ГБ");
-        }
-        catch (Exception exception) when (exception is IOException || exception is ArgumentException || exception is UnauthorizedAccessException)
-        { rows.Add("Свободное место    Недоступно"); }
-        return string.Join(Environment.NewLine, rows);
-    }
-
-    private static void AddFolder(List<string> rows, string label, string folder)
-    {
-        try
-        {
-            if (!Directory.Exists(folder)) rows.Add(label + "    Не найдена · " + folder);
-            else
-            {
-                using (var files = Directory.EnumerateFileSystemEntries(folder).GetEnumerator()) files.MoveNext();
-                rows.Add(label + "    Доступна · " + folder);
-            }
-        }
-        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-        { rows.Add(label + "    " + exception.Message); }
-    }
-
     internal static string LatestImageDirectory(LaunchSession session)
     {
         var candidates = new[] { "txt2img", "img2img", "extras" }.Select(session.ResultsDirectory)
@@ -145,7 +99,7 @@ internal static class SessionTools
             {
                 var buffer = new char[64 * 1024];
                 int count = log.ReadBlock(buffer, 0, buffer.Length);
-                return new string(buffer, 0, count);
+                return JournalRecords.StripPrefixes(new string(buffer, 0, count)).TrimStart('\ufeff');
             }
         }
     }
@@ -194,43 +148,12 @@ internal static class SessionTools
     {
         Match version = Regex.Match(log, @"(?im)^\s*Python\s+(\d+\.\d+(?:\.\d+)?[^\r\n]*)");
         if (version.Success) return version.Groups[1].Value.Trim();
-        string python = PythonPath(batchPath);
-        return python == null ? "недоступна" : FileVersionInfo.GetVersionInfo(python).ProductVersion ?? "недоступна";
-    }
-
-    private static string PythonPath(string batchPath)
-    {
-        if (!File.Exists(batchPath)) return null;
-        string content = File.ReadAllText(batchPath, Encoding.Default);
-        Match configured = Regex.Match(content, @"(?im)^\s*@?set\s+""?PYTHON\s*=\s*([^\r\n]*)");
-        string value = configured.Success ? configured.Groups[1].Value.Trim(' ', '\t', '"') : "";
-        string folder = Path.GetDirectoryName(batchPath);
-        if (!string.IsNullOrWhiteSpace(value))
+        try
         {
-            value = Environment.ExpandEnvironmentVariables(value.Replace("%~dp0", folder + Path.DirectorySeparatorChar));
-            if (value.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
-            string local = Path.Combine(folder, value);
-            if (File.Exists(local)) return local;
-            if (value.IndexOfAny(new[] { '\\', '/' }) >= 0) return null;
+            string python = InstallationPython.FindInterpreter(BatchFile.Read(batchPath), out _);
+            return python == null ? "недоступна" : FileVersionInfo.GetVersionInfo(python).ProductVersion ?? "недоступна";
         }
-        string executable = string.IsNullOrWhiteSpace(value) || value.Equals("python", StringComparison.OrdinalIgnoreCase) ? "python.exe" : value;
-        foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-        {
-            string path = Path.Combine(entry.Trim('"'), executable);
-            if (File.Exists(path)) return Path.GetFullPath(path);
-        }
-        return null;
-    }
-
-    private static string Argument(string arguments, string name)
-    {
-        var option = new ArgumentOption { Name = name, Names = new[] { name }, Kind = 't' };
-        return ArgumentText.Find(ArgumentText.Parse(arguments), option).LastOrDefault()?.Values.LastOrDefault();
-    }
-
-    private static string Resolve(string folder, string value, string fallback)
-    {
-        return string.IsNullOrWhiteSpace(value) ? fallback : Path.GetFullPath(Path.Combine(folder, value));
+        catch (Exception exception) when (InstallationCheck.IsReadError(exception)) { return "недоступна"; }
     }
 
     private static string VideoAdapters()
